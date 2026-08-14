@@ -63,23 +63,30 @@ function idEstadoPendiente() {
   return estados.value.find((e) => e.nombre === 'Pendiente')?.id ?? '';
 }
 
-// --- Editor de Inicio/Fin del proyecto (las fechas base del eje) ---
-const inicioProyecto = ref('');
-const finProyecto = ref('');
+// --- Editar proyecto (nombre + fechas base del eje) ---
+const mostrarModalProyecto = ref(false);
+const formProyecto = ref({ nombre: '', inicio: '', fin: '' });
 
-function sincronizarFechasProyecto() {
-  inicioProyecto.value = proyecto.value.inicio ?? '';
-  finProyecto.value = proyecto.value.fin ?? '';
+function abrirEditarProyecto() {
+  formProyecto.value = {
+    nombre: proyecto.value.nombre,
+    inicio: proyecto.value.inicio ?? '',
+    fin: proyecto.value.fin ?? '',
+  };
+  mostrarModalProyecto.value = true;
 }
 
-async function guardarFechasProyecto() {
+async function guardarProyecto() {
+  const nombre = formProyecto.value.nombre.trim();
+  if (!nombre) return;
   try {
     await api.proyectos.actualizar(props.id, {
-      inicio: inicioProyecto.value || null,
-      fin: finProyecto.value || null,
+      nombre,
+      inicio: formProyecto.value.inicio || null,
+      fin: formProyecto.value.fin || null,
     });
+    mostrarModalProyecto.value = false;
     await cargar();
-    sincronizarFechasProyecto();
   } catch (e) {
     alert(e.message);
   }
@@ -203,9 +210,12 @@ async function cambiarResponsableInline(tarea, responsableId) {
 
     <div class="encabezado">
       <h2>{{ proyecto.nombre }}</h2>
-      <div class="fechas-proyecto">
-        <label>Inicio <input type="date" v-model="inicioProyecto" @focus="sincronizarFechasProyecto" @change="guardarFechasProyecto" /></label>
-        <label>Fin <input type="date" v-model="finProyecto" @focus="sincronizarFechasProyecto" @change="guardarFechasProyecto" /></label>
+      <div class="datos-proyecto">
+        <span v-if="proyecto.inicio || proyecto.fin" class="fechas-resumen">
+          {{ proyecto.inicio ?? '—' }} → {{ proyecto.fin ?? '—' }}
+        </span>
+        <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
+        <button @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
 
@@ -217,20 +227,24 @@ async function cambiarResponsableInline(tarea, responsableId) {
     <p v-else-if="error" class="error">{{ error }}</p>
 
     <p v-else-if="!rango" class="vacio">
-      Este proyecto todavía no tiene fechas. Define Inicio/Fin arriba, o ponle fechas a una tarea, para ver el cronograma.
+      Este proyecto todavía no tiene fechas. Usa "✎ Editar" arriba, o ponle fechas a una tarea, para ver el cronograma.
     </p>
 
     <div v-else class="contenedor-grid">
       <table class="grid">
         <colgroup>
           <col style="width: 360px" />
-          <col style="width: 110px" />
+          <col style="width: 90px" />
+          <col style="width: 70px" />
+          <col style="width: 70px" />
           <col v-for="dia in columnas.dias" :key="dia.fecha" style="width: 30px" />
         </colgroup>
         <thead>
           <tr>
             <th class="sticky sticky-1 esquina" rowspan="2">Tarea</th>
             <th class="sticky sticky-2 esquina" rowspan="2">Asignado</th>
+            <th class="sticky sticky-3 esquina" rowspan="2">Inicio</th>
+            <th class="sticky sticky-4 esquina" rowspan="2">Fin</th>
             <th v-for="mes in columnas.meses" :key="mes.mesKey" :colspan="mes.colspan" class="celda-mes">{{ mes.label }}</th>
           </tr>
           <tr>
@@ -241,7 +255,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
           <template v-if="modoAgrupado">
             <template v-for="grupo in proyecto.tareasPorSistema" :key="grupo.sistema.id">
               <tr class="fila-grupo">
-                <td class="titulo-grupo sticky sticky-1" colspan="2">
+                <td class="titulo-grupo sticky sticky-1" colspan="4">
                   {{ grupo.sistema.nombre }}
                   <button @click="abrirNuevaTarea(grupo.sistema.id)">+ agregar</button>
                 </td>
@@ -261,14 +275,14 @@ async function cambiarResponsableInline(tarea, responsableId) {
                 @cambiar-responsable="cambiarResponsableInline"
               />
               <tr v-if="grupo.tareas.length === 0">
-                <td :colspan="2 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+                <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
               </tr>
             </template>
           </template>
 
           <template v-else>
             <tr class="fila-grupo">
-              <td class="titulo-grupo sticky sticky-1" colspan="2">
+              <td class="titulo-grupo sticky sticky-1" colspan="4">
                 <button @click="abrirNuevaTarea(proyecto.sistemas[0]?.id ?? null)">+ agregar tarea</button>
               </td>
               <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
@@ -287,7 +301,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
               @cambiar-responsable="cambiarResponsableInline"
             />
             <tr v-if="tareasSimples.length === 0">
-              <td :colspan="2 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+              <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
             </tr>
           </template>
         </tbody>
@@ -331,6 +345,22 @@ async function cambiarResponsableInline(tarea, responsableId) {
         </div>
       </form>
     </ModalDialogo>
+
+    <ModalDialogo v-if="mostrarModalProyecto" titulo="Editar proyecto" @cerrar="mostrarModalProyecto = false">
+      <form @submit.prevent="guardarProyecto">
+        <p>
+          <label>Nombre<br /><input v-model="formProyecto.nombre" required autofocus /></label>
+        </p>
+        <p class="fila-fechas">
+          <label>Inicio<br /><input type="date" v-model="formProyecto.inicio" /></label>
+          <label>Fin<br /><input type="date" v-model="formProyecto.fin" /></label>
+        </p>
+        <div class="acciones-formulario">
+          <button type="button" @click="mostrarModalProyecto = false">Cancelar</button>
+          <button type="submit" class="primario">Guardar</button>
+        </div>
+      </form>
+    </ModalDialogo>
   </section>
 
   <p v-else-if="error" class="error">{{ error }}</p>
@@ -348,10 +378,15 @@ async function cambiarResponsableInline(tarea, responsableId) {
   flex-wrap: wrap;
   gap: 1rem;
 }
-.fechas-proyecto {
+.datos-proyecto {
   display: flex;
-  gap: 1rem;
+  align-items: center;
+  gap: 0.75rem;
   font-size: 0.85rem;
+}
+.fechas-resumen.sin-fechas {
+  opacity: 0.7;
+  font-style: italic;
 }
 .leyenda {
   display: flex;
@@ -393,6 +428,8 @@ table.grid th, table.grid td {
 }
 .sticky-1 { left: 0; }
 .sticky-2 { left: 360px; }
+.sticky-3 { left: 450px; }
+.sticky-4 { left: 520px; }
 th.sticky.esquina {
   background: var(--bg-suave);
   z-index: 3;

@@ -22,6 +22,13 @@ function formatear(date) {
   return `${y}-${m}-${d}`;
 }
 
+// Formato compacto dd/mm para las columnas Inicio/Fin de la tarea en el grid.
+export function formatoCorto(iso) {
+  if (!iso) return '—';
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+}
+
 // Estas dos SÍ usan la hora local a propósito (a diferencia del resto del
 // archivo): "hoy" y "este mes" son sobre el calendario del usuario, no sobre
 // una fecha ISO ya fija que estemos manipulando en el grid.

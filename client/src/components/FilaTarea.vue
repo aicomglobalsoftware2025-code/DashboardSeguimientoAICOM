@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import CeldaBarra from './CeldaBarra.vue';
+import { formatoCorto } from '../fechas.js';
 
 // Fragmento con más de una <tr> raíz: la propia tarea + una <tr> por cada
 // subtarea (un solo nivel, según CLAUDE.md). Así cada una queda como fila
@@ -61,6 +62,8 @@ function onCambiarResponsable(tarea, ev) {
         <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
       </select>
     </td>
+    <td class="col-fecha sticky sticky-3">{{ formatoCorto(tarea.inicio) }}</td>
+    <td class="col-fecha sticky sticky-4">{{ formatoCorto(tarea.fin) }}</td>
     <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" />
   </tr>
 
@@ -84,15 +87,17 @@ function onCambiarResponsable(tarea, ev) {
           <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
         </select>
       </td>
+      <td class="col-fecha sticky sticky-3">{{ formatoCorto(sub.inicio) }}</td>
+      <td class="col-fecha sticky sticky-4">{{ formatoCorto(sub.fin) }}</td>
       <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" />
     </tr>
   </template>
 </template>
 
 <style scoped>
-/* Debe coincidir con los anchos del <colgroup> en DetalleProyecto.vue
-   (360px la columna Tarea) para que la columna Asignado quede pegada justo
-   después al hacer scroll horizontal. */
+/* Los left: deben coincidir con los anchos del <colgroup> en
+   DetalleProyecto.vue (Tarea 360px, Asignado 90px, Inicio 70px, Fin 70px)
+   para que cada columna fija quede pegada justo después de la anterior. */
 .sticky {
   position: sticky;
   background: var(--bg);
@@ -100,28 +105,39 @@ function onCambiarResponsable(tarea, ev) {
 }
 .sticky-1 { left: 0; }
 .sticky-2 { left: 360px; }
+.sticky-3 { left: 450px; }
+.sticky-4 { left: 520px; }
 
 .col-tarea {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.4rem;
-  white-space: nowrap;
-  overflow: hidden;
+  vertical-align: top;
 }
 .bloque-titulo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.4rem;
-  overflow: hidden;
   min-width: 0;
 }
 .con-sangria {
   padding-left: 1.25rem;
 }
+/* Título SIEMPRE completo: nunca se corta ni se pone en una sola línea.
+   white-space:normal + word-break permiten el salto de línea; al no haber
+   overflow:hidden en esta cadena de contenedores, la fila crece de alto
+   sola con el contenido (comportamiento normal de una tabla HTML). */
 .titulo {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  word-break: break-word;
+}
+.col-fecha {
+  text-align: center;
+  font-size: 0.78rem;
+  vertical-align: top;
+  padding-top: 0.4rem;
 }
 .boton-plegar, .boton-plegar-hueco {
   flex-shrink: 0;
