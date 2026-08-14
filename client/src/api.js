@@ -1,0 +1,39 @@
+// Cliente fetch hacia /api. Analogía: es tu HttpClient tipado de .NET,
+// pero como funciones planas en vez de una clase con inyección de dependencias.
+async function peticion(ruta, opciones = {}) {
+  const res = await fetch(`/api${ruta}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opciones,
+  });
+
+  if (!res.ok) {
+    const cuerpo = await res.json().catch(() => ({}));
+    throw new Error(cuerpo.error || `Error ${res.status}`);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+export const api = {
+  sistemas: {
+    listar: () => peticion('/sistemas'),
+  },
+
+  proyectos: {
+    listar: (sistemaId) => peticion(`/proyectos${sistemaId ? `?sistema_id=${sistemaId}` : ''}`),
+    obtener: (id) => peticion(`/proyectos/${id}`),
+    crear: (datos) => peticion('/proyectos', { method: 'POST', body: JSON.stringify(datos) }),
+    actualizar: (id, datos) => peticion(`/proyectos/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+    borrar: (id) => peticion(`/proyectos/${id}`, { method: 'DELETE' }),
+    vincularSistema: (id, sistemaId) =>
+      peticion(`/proyectos/${id}/sistemas`, { method: 'POST', body: JSON.stringify({ sistema_id: sistemaId }) }),
+    desvincularSistema: (id, sistemaId) =>
+      peticion(`/proyectos/${id}/sistemas/${sistemaId}`, { method: 'DELETE' }),
+  },
+
+  tareas: {
+    crear: (datos) => peticion('/tareas', { method: 'POST', body: JSON.stringify(datos) }),
+    actualizar: (id, datos) => peticion(`/tareas/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+    borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
+  },
+};

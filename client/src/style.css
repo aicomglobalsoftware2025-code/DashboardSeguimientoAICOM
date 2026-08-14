@@ -1,0 +1,97 @@
+:root {
+  --text: #3f3d45;
+  --text-h: #08060d;
+  --bg: #fff;
+  --bg-suave: #f7f6f9;
+  --border: #e5e4e7;
+  --accent: #6d28d9;
+  --shadow: rgba(0, 0, 0, 0.1) 0 4px 10px -3px;
+
+  --gris: #757575;
+  --ambar: #e08e00;
+  --verde: #2e7d32;
+  --rojo: #d32f2f;
+
+  font: 16px/145% system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #d1d0d6;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --bg-suave: #1e1f27;
+    --border: #2e303a;
+    --accent: #a78bfa;
+    --shadow: rgba(0, 0, 0, 0.4) 0 4px 10px -3px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1, h2, h3 {
+  color: var(--text-h);
+  margin: 0 0 0.5rem;
+}
+
+#app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-suave);
+  color: var(--text-h);
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button.primario {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+input, select {
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th, td {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}

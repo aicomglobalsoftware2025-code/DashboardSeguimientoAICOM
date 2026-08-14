@@ -1,0 +1,123 @@
+import { Router } from 'express';
+import { db } from '../db.js';
+
+export const proyectosRouter = Router();
+
+// GET /api/proyectos  (?sistema_id= para filtrar)
+proyectosRouter.get('/', (req, res) => {
+  const { sistema_id } = req.query;
+
+  let proyectos;
+  if (sistema_id) {
+    proyectos = db.prepare(`
+      SELECT p.* FROM proyecto p
+      JOIN proyecto_sistema ps ON ps.proyecto_id = p.id
+      WHERE ps.sistema_id = ?
+      ORDER BY p.orden, p.nombre
+    `).all(sistema_id);
+  } else {
+    proyectos = db.prepare('SELECT * FROM proyecto ORDER BY orden, nombre').all();
+  }
+  res.json(proyectos);
+});
+
+// GET /api/proyectos/:id  -> proyecto + sistemas vinculados + tareas agrupadas por sistema
+proyectosRouter.get('/:id', (req, res) => {
+  const proyecto = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
+  if (!proyecto) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  const sistemas = db.prepare(`
+    SELECT s.* FROM sistema s
+    JOIN proyecto_sistema ps ON ps.sistema_id = s.id
+    WHERE ps.proyecto_id = ?
+    ORDER BY s.orden, s.nombre
+  `).all(req.params.id);
+
+  const todasLasTareas = db.prepare(`
+    SELECT * FROM tarea WHERE proyecto_id = ? ORDER BY orden, id
+  `).all(req.params.id);
+
+  // Anida subtareas dentro de su tarea padre (un solo nivel, según CLAUDE.md).
+  const subtareasPorPadre = new Map();
+  for (const t of todasLasTareas) {
+    if (t.tarea_padre_id) {
+      if (!subtareasPorPadre.has(t.tarea_padre_id)) subtareasPorPadre.set(t.tarea_padre_id, []);
+      subtareasPorPadre.get(t.tarea_padre_id).push(t);
+    }
+  }
+  const tareasRaiz = todasLasTareas
+    .filter((t) => !t.tarea_padre_id)
+    .map((t) => ({ ...t, subtareas: subtareasPorPadre.get(t.id) ?? [] }));
+
+  // Agrupa las tareas raíz por sistema, respetando el orden de sistemas vinculados.
+  const tareasPorSistema = sistemas.map((s) => ({
+    sistema: s,
+    tareas: tareasRaiz.filter((t) => t.sistema_id === s.id),
+  }));
+
+  res.json({ ...proyecto, sistemas, tareasPorSistema });
+});
+
+proyectosRouter.post('/', (req, res) => {
+  const { nombre, orden = 0 } = req.body;
+  if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
+
+  try {
+    const info = db.prepare('INSERT INTO proyecto (nombre, orden) VALUES (?, ?)').run(nombre, orden);
+    res.status(201).json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(info.lastInsertRowid));
+  } catch (e) {
+    if (e.message.includes('UNIQUE constraint failed')) {
+      return res.status(400).json({ error: `Ya existe un proyecto llamado "${nombre}".` });
+    }
+    res.status(400).json({ error: e.message });
+  }
+});
+
+proyectosRouter.put('/:id', (req, res) => {
+  const { nombre, orden } = req.body;
+  const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
+  if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  db.prepare('UPDATE proyecto SET nombre = ?, orden = ? WHERE id = ?').run(
+    nombre ?? existente.nombre,
+    orden ?? existente.orden,
+    req.params.id
+  );
+  res.json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id));
+});
+
+proyectosRouter.delete('/:id', (req, res) => {
+  db.prepare('DELETE FROM proyecto WHERE id = ?').run(req.params.id);
+  res.status(204).end();
+});
+
+// Vincular un sistema a un proyecto.
+proyectosRouter.post('/:id/sistemas', (req, res) => {
+  const { sistema_id } = req.body;
+  if (!sistema_id) return res.status(400).json({ error: 'sistema_id es obligatorio' });
+
+  try {
+    db.prepare('INSERT INTO proyecto_sistema (proyecto_id, sistema_id) VALUES (?, ?)').run(
+      req.params.id,
+      sistema_id
+    );
+    res.status(201).end();
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// Desvincular un sistema de un proyecto.
+// Falla si ya hay tareas de ese proyecto en ese sistema (la FK compuesta de
+// 'tarea' lo impide) — hay que borrar o reasignar esas tareas primero.
+proyectosRouter.delete('/:id/sistemas/:sistemaId', (req, res) => {
+  try {
+    db.prepare('DELETE FROM proyecto_sistema WHERE proyecto_id = ? AND sistema_id = ?').run(
+      req.params.id,
+      req.params.sistemaId
+    );
+    res.status(204).end();
+  } catch (e) {
+    res.status(400).json({ error: 'No se puede desvincular: hay tareas de este proyecto en ese sistema.' });
+  }
+});
