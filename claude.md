@@ -136,7 +136,8 @@ manual, puedes afinar los tonos a partir de ella.
 
 ## Interfaz (pocas pantallas, menú lateral)
 
-**Menú vertical** con dos zonas principales: **Seguimiento de Proyectos** y
+**Menú vertical** (barra lateral izquierda, con el título **"PROYECTOS AICOM"** y
+los colores de marca) con dos zonas principales: **Seguimiento de Proyectos** y
 **Administración** (creación de proyectos + catálogos de Estados y Responsables;
 la administración es solo para PM).
 
@@ -178,7 +179,8 @@ espacio horizontal; rápido de leer y editar. Que se sienta ágil, no un formula
 2. **Vista de Seguimiento estilo Excel** (el corazón): grid mes/día L-V, barras
    por color de estado, comentarios de avance por día. Que quede impecable.
 3. **Inicio estilo DevOps + creación/administración de proyectos** (los 3 tipos)
-   + menú lateral. "Vincular sistema(s)" solo al crear/editar un proyecto, no al
+   + **menú lateral vertical** con título "PROYECTOS AICOM" y colores de marca
+   llamativos. "Vincular sistema(s)" solo al crear/editar un proyecto, no al
    navegar.
 4. **Login por correo + permisos por rol** (PM vs RESPONSABLE).
 5. **Fase 1:** incidencias por sistema desde Jira Cloud (JQL → `incidencia`).

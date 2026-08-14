@@ -36,4 +36,18 @@ export const api = {
     actualizar: (id, datos) => peticion(`/tareas/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
   },
+
+  estados: {
+    listar: () => peticion('/estados'),
+    crear: (datos) => peticion('/estados', { method: 'POST', body: JSON.stringify(datos) }),
+    actualizar: (id, datos) => peticion(`/estados/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+    borrar: (id) => peticion(`/estados/${id}`, { method: 'DELETE' }),
+  },
+
+  responsables: {
+    listar: () => peticion('/responsables'),
+    crear: (datos) => peticion('/responsables', { method: 'POST', body: JSON.stringify(datos) }),
+    actualizar: (id, datos) => peticion(`/responsables/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+    borrar: (id) => peticion(`/responsables/${id}`, { method: 'DELETE' }),
+  },
 };

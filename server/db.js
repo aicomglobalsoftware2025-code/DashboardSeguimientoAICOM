@@ -38,21 +38,51 @@ db.exec(`
     PRIMARY KEY (proyecto_id, sistema_id)
   );
 
+  -- Catálogo GLOBAL de estados. Las tareas solo guardan estado_id: cambiar el
+  -- color o nombre de un estado aquí se refleja en todas las tareas que lo usan.
+  CREATE TABLE IF NOT EXISTS estado (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL UNIQUE,
+    color  TEXT NOT NULL,
+    orden  INTEGER NOT NULL DEFAULT 0
+  );
+
+  -- Catálogo GLOBAL de responsables (= usuarios). 'correo' se usa para el login
+  -- sin contraseña del Paso 4; 'rol' define permisos (PM vs RESPONSABLE).
+  CREATE TABLE IF NOT EXISTS responsable (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    correo TEXT NOT NULL UNIQUE,
+    rol    TEXT NOT NULL CHECK (rol IN ('PM', 'RESPONSABLE')),
+    color  TEXT NOT NULL,
+    activo INTEGER NOT NULL DEFAULT 1
+  );
+
   CREATE TABLE IF NOT EXISTS tarea (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     proyecto_id    INTEGER NOT NULL,
     sistema_id     INTEGER NOT NULL,
     tarea_padre_id INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
     titulo         TEXT NOT NULL,
-    responsable    TEXT,
-    estado         TEXT NOT NULL DEFAULT 'pendiente'
-                     CHECK (estado IN ('pendiente', 'en_curso', 'finalizado', 'bloqueado')),
+    responsable_id INTEGER REFERENCES responsable(id),
+    estado_id      INTEGER NOT NULL REFERENCES estado(id),
     inicio         TEXT,
     fin            TEXT,
     prioridad      INTEGER,
     jira_key       TEXT,
     orden          INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
+  );
+
+  -- Comentarios de seguimiento por tarea (Paso 2: un "comentario del día" en
+  -- el timeline es un avance con esa fecha).
+  CREATE TABLE IF NOT EXISTS avance (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    tarea_id  INTEGER NOT NULL REFERENCES tarea(id) ON DELETE CASCADE,
+    fecha     TEXT NOT NULL DEFAULT (date('now')),
+    texto     TEXT NOT NULL,
+    autor_id  INTEGER NOT NULL REFERENCES responsable(id),
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
   CREATE TABLE IF NOT EXISTS incidencia (
@@ -67,4 +97,5 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
   CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
+  CREATE INDEX IF NOT EXISTS idx_avance_tarea ON avance(tarea_id);
 `);
