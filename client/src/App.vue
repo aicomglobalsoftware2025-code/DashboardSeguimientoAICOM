@@ -50,8 +50,8 @@ nav a.router-link-active {
   font-weight: 600;
 }
 main {
-  max-width: 960px;
-  margin: 0 auto;
+  /* Sin max-width: el grid de Seguimiento necesita usar todo el ancho
+     disponible (CLAUDE.md pide "buen uso del espacio horizontal"). */
   padding: 1.5rem 1rem 3rem;
 }
 </style>

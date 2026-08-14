@@ -53,7 +53,7 @@ const sembrar = db.transaction(() => {
     GCONNECTOR: insertSistema.run('GCONNECTOR', 5).lastInsertRowid,
   };
 
-  const insertProyecto = db.prepare('INSERT INTO proyecto (nombre, orden) VALUES (?, ?)');
+  const insertProyecto = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, orden) VALUES (?, ?, ?, ?)');
   const vincular = db.prepare('INSERT INTO proyecto_sistema (proyecto_id, sistema_id) VALUES (?, ?)');
   const insertTarea = db.prepare(`
     INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, orden)
@@ -61,7 +61,7 @@ const sembrar = db.transaction(() => {
   `);
 
   // --- Proyecto VERI-FACTU: GESMOBILE + AHORA ---
-  const veriFactuId = insertProyecto.run('VERI-FACTU', 1).lastInsertRowid;
+  const veriFactuId = insertProyecto.run('VERI-FACTU', '2026-08-01', '2026-08-31', 1).lastInsertRowid;
   vincular.run(veriFactuId, sistemas.GESMOBILE);
   vincular.run(veriFactuId, sistemas.AHORA);
 
@@ -87,7 +87,10 @@ const sembrar = db.transaction(() => {
   });
 
   // --- Proyecto RECODIFICACIÓN: GESMOBILE + AHORA + PORTAL ---
-  const recodId = insertProyecto.run('RECODIFICACIÓN', 2).lastInsertRowid;
+  // Rango del proyecto deliberadamente más angosto que sus tareas (que van de
+  // 08-01 a 09-04): sirve para probar que el eje de tiempo se EXTIENDE en
+  // ambas direcciones en vez de recortar tareas.
+  const recodId = insertProyecto.run('RECODIFICACIÓN', '2026-08-10', '2026-08-20', 2).lastInsertRowid;
   vincular.run(recodId, sistemas.GESMOBILE);
   vincular.run(recodId, sistemas.AHORA);
   vincular.run(recodId, sistemas.PORTAL);

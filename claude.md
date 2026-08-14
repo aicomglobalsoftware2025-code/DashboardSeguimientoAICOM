@@ -84,7 +84,8 @@ seguimiento/
 
 **sistema**: `id`, `nombre`, `orden`
 
-**proyecto**: `id`, `nombre`, `orden`
+**proyecto**: `id`, `nombre`, `inicio` (ISO), `fin` (ISO), `orden`
+- `inicio`/`fin` los define el PM y marcan el rango base del cronograma.
 
 **proyecto_sistema** (puente N:M, 0..N): `proyecto_id` (FK), `sistema_id` (FK) — PK compuesta
 
@@ -152,10 +153,17 @@ Arriba, dos **filtros**: por **Sistema** (muestra sus proyectos) y por
 ### Vista de Seguimiento de un proyecto — como el Excel
 - **Columnas fijas a la izquierda:** Tarea (subtareas con sangría), Asignado
   (chip con el color del responsable), Estado (chip con el color del estado).
-- **Escala de tiempo a la derecha, como el XLS:** fila superior = **MES**, fila
-  inferior = **número de día**, **solo de lunes a viernes**. Cada tarea dibuja una
-  **barra** del `inicio` al `fin`, pintada con el **color de su estado** (se
-  calcula sola; nunca se pintan celdas a mano).
+- **Escala de tiempo a la derecha, como el XLS:** **2 filas** — fila superior =
+  **MES**, fila inferior = **número de día**, **solo de lunes a viernes**, sin
+  agrupar por semana. Cada tarea dibuja una **barra** del `inicio` al `fin`,
+  pintada con el **color de su estado** (se calcula sola; nunca se pintan celdas
+  a mano).
+- **Eje de tiempo (dinámico, no fijo):** para UN proyecto, el eje va de
+  `proyecto.inicio` a `proyecto.fin` (las fechas del proyecto mandan). Si alguna
+  tarea cae fuera de ese rango, el eje **se extiende** para mostrarla — nunca se
+  esconde una tarea. Para la vista de **todos los proyectos de un sistema**, el
+  eje va del inicio más temprano al fin más tardío de esos proyectos (con la
+  misma extensión). Las columnas mes/día se generan de ese rango.
 - Si el proyecto es **general**, las tareas se agrupan por **sistema** (como
   hojas del Excel).
 - **Comentario de avance por día:** clic en un día de una tarea permite ver o

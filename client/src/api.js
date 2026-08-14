@@ -6,12 +6,24 @@ async function peticion(ruta, opciones = {}) {
     ...opciones,
   });
 
-  if (!res.ok) {
-    const cuerpo = await res.json().catch(() => ({}));
-    throw new Error(cuerpo.error || `Error ${res.status}`);
+  // Se lee como texto primero: una respuesta sin cuerpo (sea 204, 201 sin
+  // body, etc.) no debe intentar parsearse como JSON y tronar con
+  // "Unexpected end of JSON input". Si además no es JSON válido (ej. una
+  // página de error HTML), tampoco debe tronar: se trata como "sin cuerpo".
+  const texto = await res.text();
+  let cuerpo = null;
+  if (texto) {
+    try {
+      cuerpo = JSON.parse(texto);
+    } catch {
+      cuerpo = null;
+    }
   }
-  if (res.status === 204) return null;
-  return res.json();
+
+  if (!res.ok) {
+    throw new Error(cuerpo?.error || `Error ${res.status}`);
+  }
+  return cuerpo;
 }
 
 export const api = {

@@ -1,0 +1,152 @@
+// Utilidades de fechas para el eje de tiempo del grid de Seguimiento.
+// Todo se maneja en UTC "a propósito": una fecha ISO como '2026-08-03' no
+// lleva hora, y si la parseamos con new Date('2026-08-03') el navegador la
+// interpreta en UTC medianoche; si luego mezclamos aritmética en huso local
+// aparecen corrimientos de un día. Por eso todo aquí entra/sale como
+// Date.UTC(...) y getUTC*(), nunca new Date() a secas ni getDate()/getMonth().
+
+const MESES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+function parsear(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function formatear(date) {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+// Estas dos SÍ usan la hora local a propósito (a diferencia del resto del
+// archivo): "hoy" y "este mes" son sobre el calendario del usuario, no sobre
+// una fecha ISO ya fija que estemos manipulando en el grid.
+export function hoyISO() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${dia}`;
+}
+
+export function finDeMesActualISO() {
+  const d = new Date();
+  const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0); // día 0 del mes siguiente
+  const m = String(ultimoDia.getMonth() + 1).padStart(2, '0');
+  const dia = String(ultimoDia.getDate()).padStart(2, '0');
+  return `${ultimoDia.getFullYear()}-${m}-${dia}`;
+}
+
+function sumarDias(date, n) {
+  const copia = new Date(date);
+  copia.setUTCDate(copia.getUTCDate() + n);
+  return copia;
+}
+
+// Lunes de la semana que contiene `date` (0=domingo..6=sábado en getUTCDay).
+function lunesDeSemana(date) {
+  const dow = date.getUTCDay();
+  const diasDesdeElLunes = (dow + 6) % 7; // domingo(0) -> 6, lunes(1) -> 0, etc.
+  return sumarDias(date, -diasDesdeElLunes);
+}
+
+function viernesDeSemana(date) {
+  return sumarDias(lunesDeSemana(date), 4);
+}
+
+/**
+ * Calcula el rango [min, max] del eje de tiempo: arranca en el menor
+ * inicio/mayor fin entre las "bases" (ej. el proyecto) y las tareas, y lo
+ * EXTIENDE si alguna tarea cae fuera — nunca lo recorta. Devuelve fechas ISO
+ * ya redondeadas a semana completa (lunes/viernes), o null si no hay ninguna
+ * fecha en todo el conjunto.
+ */
+export function calcularRangoExtendido(bases, tareas) {
+  let min = null;
+  let max = null;
+
+  const considerarInicio = (iso) => {
+    if (!iso) return;
+    const d = parsear(iso);
+    if (!min || d < min) min = d;
+  };
+  const considerarFin = (iso) => {
+    if (!iso) return;
+    const d = parsear(iso);
+    if (!max || d > max) max = d;
+  };
+
+  for (const base of bases) {
+    considerarInicio(base.inicio);
+    considerarFin(base.fin);
+  }
+  for (const tarea of tareas) {
+    considerarInicio(tarea.inicio);
+    considerarFin(tarea.fin);
+  }
+
+  if (!min || !max) return null;
+
+  return {
+    inicio: formatear(lunesDeSemana(min)),
+    fin: formatear(viernesDeSemana(max)),
+  };
+}
+
+/**
+ * Genera las columnas del eje de tiempo (solo L-V) entre inicioISO y finISO
+ * (ya redondeados por calcularRangoExtendido). Devuelve:
+ * - dias: [{ fecha: '2026-08-03', diaMes: 3 }, ...] uno por columna.
+ * - meses: [{ label: 'Agosto 2026', colspan: 21 }, ...] para la fila superior.
+ */
+export function generarColumnasTiempo(inicioISO, finISO) {
+  const dias = [];
+  let cursor = parsear(inicioISO);
+  const fin = parsear(finISO);
+
+  while (cursor <= fin) {
+    const dow = cursor.getUTCDay();
+    if (dow >= 1 && dow <= 5) {
+      dias.push({
+        fecha: formatear(cursor),
+        diaMes: cursor.getUTCDate(),
+        mesKey: `${cursor.getUTCFullYear()}-${cursor.getUTCMonth()}`,
+        mesLabel: `${MESES[cursor.getUTCMonth()]} ${cursor.getUTCFullYear()}`,
+      });
+    }
+    cursor = sumarDias(cursor, 1);
+  }
+
+  const meses = [];
+  for (const dia of dias) {
+    const ultimo = meses[meses.length - 1];
+    if (ultimo && ultimo.mesKey === dia.mesKey) {
+      ultimo.colspan += 1;
+    } else {
+      meses.push({ mesKey: dia.mesKey, label: dia.mesLabel, colspan: 1 });
+    }
+  }
+
+  return { dias, meses };
+}
+
+/**
+ * Ubica una fecha dentro de la lista de columnas `dias` (generada por
+ * generarColumnasTiempo), devolviendo el índice (0-based) de la columna.
+ * Si la fecha cae en fin de semana, se redondea: 'inicio' avanza al lunes
+ * siguiente, 'fin' retrocede al viernes anterior.
+ */
+export function indiceColumna(dias, iso, modo) {
+  let d = parsear(iso);
+  const dow = d.getUTCDay();
+  if (dow === 0 || dow === 6) {
+    // Fin de semana: 'inicio' avanza al lunes de la semana siguiente,
+    // 'fin' retrocede al viernes de la semana en curso.
+    d = modo === 'fin' ? viernesDeSemana(d) : sumarDias(lunesDeSemana(d), 7);
+  }
+  const isoAjustado = formatear(d);
+  return dias.findIndex((dia) => dia.fecha === isoAjustado);
+}

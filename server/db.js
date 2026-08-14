@@ -25,6 +25,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS proyecto (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL UNIQUE,
+    inicio TEXT,
+    fin    TEXT,
     orden  INTEGER NOT NULL DEFAULT 0
   );
 
@@ -99,3 +101,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
   CREATE INDEX IF NOT EXISTS idx_avance_tarea ON avance(tarea_id);
 `);
+
+// Migración ligera para bases de datos creadas antes de que 'proyecto'
+// tuviera inicio/fin (CREATE TABLE IF NOT EXISTS no agrega columnas nuevas
+// a una tabla que ya existe, así que hay que revisarlo aparte).
+const columnasProyecto = db.prepare('PRAGMA table_info(proyecto)').all().map((c) => c.name);
+if (!columnasProyecto.includes('inicio')) db.exec('ALTER TABLE proyecto ADD COLUMN inicio TEXT');
+if (!columnasProyecto.includes('fin')) db.exec('ALTER TABLE proyecto ADD COLUMN fin TEXT');

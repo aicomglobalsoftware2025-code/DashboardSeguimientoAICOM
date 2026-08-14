@@ -59,11 +59,11 @@ proyectosRouter.get('/:id', (req, res) => {
 });
 
 proyectosRouter.post('/', (req, res) => {
-  const { nombre, orden = 0 } = req.body;
+  const { nombre, inicio = null, fin = null, orden = 0 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
 
   try {
-    const info = db.prepare('INSERT INTO proyecto (nombre, orden) VALUES (?, ?)').run(nombre, orden);
+    const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, orden) VALUES (?, ?, ?, ?)').run(nombre, inicio, fin, orden);
     res.status(201).json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (e.message.includes('UNIQUE constraint failed')) {
@@ -74,16 +74,25 @@ proyectosRouter.post('/', (req, res) => {
 });
 
 proyectosRouter.put('/:id', (req, res) => {
-  const { nombre, orden } = req.body;
+  const { nombre, inicio, fin, orden } = req.body;
   const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
-  db.prepare('UPDATE proyecto SET nombre = ?, orden = ? WHERE id = ?').run(
-    nombre ?? existente.nombre,
-    orden ?? existente.orden,
-    req.params.id
-  );
-  res.json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id));
+  try {
+    db.prepare('UPDATE proyecto SET nombre = ?, inicio = ?, fin = ?, orden = ? WHERE id = ?').run(
+      nombre ?? existente.nombre,
+      inicio === undefined ? existente.inicio : inicio,
+      fin === undefined ? existente.fin : fin,
+      orden ?? existente.orden,
+      req.params.id
+    );
+    res.json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id));
+  } catch (e) {
+    if (e.message.includes('UNIQUE constraint failed')) {
+      return res.status(400).json({ error: `Ya existe un proyecto llamado "${nombre}".` });
+    }
+    res.status(400).json({ error: e.message });
+  }
 });
 
 proyectosRouter.delete('/:id', (req, res) => {
@@ -101,7 +110,7 @@ proyectosRouter.post('/:id/sistemas', (req, res) => {
       req.params.id,
       sistema_id
     );
-    res.status(201).end();
+    res.status(201).json({ proyecto_id: Number(req.params.id), sistema_id: Number(sistema_id) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }

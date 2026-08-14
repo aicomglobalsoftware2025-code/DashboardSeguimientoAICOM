@@ -1,16 +1,17 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import ModalDialogo from '../components/ModalDialogo.vue';
-import TarjetaTarea from '../components/TarjetaTarea.vue';
+import FilaTarea from '../components/FilaTarea.vue';
 import { api } from '../api.js';
-import { ESTADOS } from '../estados.js';
+import { calcularRangoExtendido, generarColumnasTiempo, hoyISO, finDeMesActualISO } from '../fechas.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
 
 const proyecto = ref(null);
-const sistemasCatalogo = ref([]);
+const estados = ref([]);
+const responsables = ref([]);
 const cargando = ref(true);
 const error = ref(null);
 
@@ -18,12 +19,14 @@ async function cargar() {
   cargando.value = true;
   error.value = null;
   try {
-    const [p, todos] = await Promise.all([
+    const [p, listaEstados, listaResponsables] = await Promise.all([
       api.proyectos.obtener(props.id),
-      api.sistemas.listar(),
+      api.estados.listar(),
+      api.responsables.listar(),
     ]);
     proyecto.value = p;
-    sistemasCatalogo.value = todos;
+    estados.value = listaEstados;
+    responsables.value = listaResponsables;
   } catch (e) {
     error.value = e.message;
   } finally {
@@ -33,88 +36,91 @@ async function cargar() {
 
 onMounted(cargar);
 
-// Con un solo sistema vinculado: lista simple, sin pedir sistema al crear tarea.
-// Con varios: agrupado por sistema, y el formulario de tarea pide el sistema.
 const modoAgrupado = computed(() => (proyecto.value?.sistemas.length ?? 0) > 1);
-
-// Vista "lista simple": las tareas raíz del único grupo que existe.
 const tareasSimples = computed(() => proyecto.value?.tareasPorSistema[0]?.tareas ?? []);
 
-// Sistemas del catálogo que todavía no están vinculados a este proyecto.
-const sistemasDisponibles = computed(() => {
+// Todas las tareas (raíz + subtareas) del proyecto, para calcular el rango.
+const todasLasTareas = computed(() => {
   if (!proyecto.value) return [];
-  const vinculadosIds = new Set(proyecto.value.sistemas.map((s) => s.id));
-  return sistemasCatalogo.value.filter((s) => !vinculadosIds.has(s.id));
+  return proyecto.value.tareasPorSistema.flatMap((g) => g.tareas.flatMap((t) => [t, ...t.subtareas]));
 });
 
-const sistemaAVincular = ref('');
+// Eje de tiempo dinámico: arranca en proyecto.inicio/fin y se EXTIENDE si
+// alguna tarea cae fuera (nunca se recorta). Ver client/src/fechas.js.
+const rango = computed(() => {
+  if (!proyecto.value) return null;
+  return calcularRangoExtendido([{ inicio: proyecto.value.inicio, fin: proyecto.value.fin }], todasLasTareas.value);
+});
 
-async function vincularSistema() {
-  if (!sistemaAVincular.value) return;
-  await api.proyectos.vincularSistema(props.id, sistemaAVincular.value);
-  sistemaAVincular.value = '';
-  await cargar();
+const columnas = computed(() => {
+  if (!rango.value) return { dias: [], meses: [] };
+  return generarColumnasTiempo(rango.value.inicio, rango.value.fin);
+});
+
+const estadosOrdenados = computed(() => [...estados.value].sort((a, b) => a.orden - b.orden));
+
+function idEstadoPendiente() {
+  return estados.value.find((e) => e.nombre === 'Pendiente')?.id ?? '';
 }
 
-async function desvincularSistema(sistemaId) {
-  if (!confirm('¿Desvincular este sistema del proyecto?')) return;
+// --- Editor de Inicio/Fin del proyecto (las fechas base del eje) ---
+const inicioProyecto = ref('');
+const finProyecto = ref('');
+
+function sincronizarFechasProyecto() {
+  inicioProyecto.value = proyecto.value.inicio ?? '';
+  finProyecto.value = proyecto.value.fin ?? '';
+}
+
+async function guardarFechasProyecto() {
   try {
-    await api.proyectos.desvincularSistema(props.id, sistemaId);
+    await api.proyectos.actualizar(props.id, {
+      inicio: inicioProyecto.value || null,
+      fin: finProyecto.value || null,
+    });
     await cargar();
+    sincronizarFechasProyecto();
   } catch (e) {
     alert(e.message);
   }
 }
 
-// --- Modal de tarea/subtarea: mismo formulario para crear y editar ---
+// --- Modal de tarea/subtarea ---
 const mostrarModalTarea = ref(false);
 const tareaEnEdicion = ref(null);
-const contexto = ref({ tareaPadreId: null });
-const formTarea = ref({ titulo: '', responsable: '', estado: 'pendiente', inicio: '', fin: '', prioridad: '', sistema_id: '' });
-
-// El selector de sistema solo aparece al crear una tarea raíz (no subtarea, no
-// edición) y solo si el proyecto tiene más de un sistema vinculado.
-const pedirSistemaEnFormulario = computed(
-  () => modoAgrupado.value && !tareaEnEdicion.value && !contexto.value.tareaPadreId
-);
+const contexto = ref({ sistemaId: null, tareaPadreId: null });
+const formTarea = ref({ titulo: '', responsable_id: '', estado_id: '', inicio: '', fin: '', prioridad: '' });
+const inputTituloRef = ref(null);
 
 function tituloModal() {
   if (tareaEnEdicion.value) return 'Editar tarea';
   return contexto.value.tareaPadreId ? 'Nueva subtarea' : 'Nueva tarea';
 }
 
-function abrirNuevaTarea() {
+function abrirNuevaTarea(sistemaId) {
   tareaEnEdicion.value = null;
-  contexto.value = { tareaPadreId: null };
-  formTarea.value = {
-    titulo: '', responsable: '', estado: 'pendiente', inicio: '', fin: '', prioridad: '',
-    // Con un solo sistema no hay nada que elegir: se usa directamente el único vinculado.
-    sistema_id: modoAgrupado.value ? '' : proyecto.value.sistemas[0].id,
-  };
+  contexto.value = { sistemaId, tareaPadreId: null };
+  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '' };
   mostrarModalTarea.value = true;
 }
 
 function abrirNuevaSubtarea(tareaPadre) {
   tareaEnEdicion.value = null;
-  contexto.value = { tareaPadreId: tareaPadre.id };
-  formTarea.value = {
-    titulo: '', responsable: '', estado: 'pendiente', inicio: '', fin: '', prioridad: '',
-    sistema_id: tareaPadre.sistema_id, // heredado, no se pide
-  };
+  contexto.value = { sistemaId: tareaPadre.sistema_id, tareaPadreId: tareaPadre.id };
+  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '' };
   mostrarModalTarea.value = true;
 }
 
+// Responsable/Estado NO se piden aquí: se editan con un clic en su chip,
+// directo en la fila del grid (edición ágil).
 function abrirEditarTarea(tarea) {
   tareaEnEdicion.value = tarea;
-  contexto.value = { tareaPadreId: tarea.tarea_padre_id };
+  contexto.value = { sistemaId: tarea.sistema_id, tareaPadreId: tarea.tarea_padre_id };
   formTarea.value = {
     titulo: tarea.titulo,
-    responsable: tarea.responsable ?? '',
-    estado: tarea.estado,
     inicio: tarea.inicio ?? '',
     fin: tarea.fin ?? '',
     prioridad: tarea.prioridad ?? '',
-    sistema_id: tarea.sistema_id,
   };
   mostrarModalTarea.value = true;
 }
@@ -122,12 +128,9 @@ function abrirEditarTarea(tarea) {
 async function guardarTarea() {
   const titulo = formTarea.value.titulo.trim();
   if (!titulo) return;
-  if (pedirSistemaEnFormulario.value && !formTarea.value.sistema_id) return;
 
   const datos = {
     titulo,
-    responsable: formTarea.value.responsable.trim() || null,
-    estado: formTarea.value.estado,
     inicio: formTarea.value.inicio || null,
     fin: formTarea.value.fin || null,
     prioridad: formTarea.value.prioridad === '' ? null : Number(formTarea.value.prioridad),
@@ -136,15 +139,26 @@ async function guardarTarea() {
   try {
     if (tareaEnEdicion.value) {
       await api.tareas.actualizar(tareaEnEdicion.value.id, datos);
+      mostrarModalTarea.value = false;
     } else {
       await api.tareas.crear({
         ...datos,
+        responsable_id: formTarea.value.responsable_id || null,
+        estado_id: formTarea.value.estado_id || idEstadoPendiente(),
         proyecto_id: props.id,
-        sistema_id: formTarea.value.sistema_id,
+        sistema_id: contexto.value.sistemaId,
         tarea_padre_id: contexto.value.tareaPadreId,
       });
+      // Creación en cadena: mismo responsable/estado/fechas, solo cambia el
+      // título. El modal se queda abierto si el usuario quiere seguir.
+      if (confirm('Tarea creada. ¿Crear otra con el mismo responsable y fechas?')) {
+        formTarea.value = { ...formTarea.value, titulo: '' };
+        await nextTick();
+        inputTituloRef.value?.focus();
+      } else {
+        mostrarModalTarea.value = false;
+      }
     }
-    mostrarModalTarea.value = false;
     await cargar();
   } catch (e) {
     alert(e.message);
@@ -156,95 +170,154 @@ async function borrarTarea(tarea) {
     ? `¿Borrar "${tarea.titulo}" y sus ${tarea.subtareas.length} subtarea(s)?`
     : `¿Borrar "${tarea.titulo}"?`;
   if (!confirm(aviso)) return;
-  await api.tareas.borrar(tarea.id);
-  await cargar();
+  try {
+    await api.tareas.borrar(tarea.id);
+    await cargar();
+  } catch (e) {
+    alert(e.message);
+  }
 }
 
-async function cambiarEstado(tarea, nuevoEstado) {
-  await api.tareas.actualizar(tarea.id, { estado: nuevoEstado });
-  await cargar();
+async function cambiarEstadoInline(tarea, estadoId) {
+  try {
+    await api.tareas.actualizar(tarea.id, { estado_id: estadoId });
+    await cargar();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function cambiarResponsableInline(tarea, responsableId) {
+  try {
+    await api.tareas.actualizar(tarea.id, { responsable_id: responsableId });
+    await cargar();
+  } catch (e) {
+    alert(e.message);
+  }
 }
 </script>
 
 <template>
   <section v-if="proyecto">
     <button class="volver" @click="router.back()">← Volver</button>
-    <div class="barra">
+
+    <div class="encabezado">
       <h2>{{ proyecto.nombre }}</h2>
-      <button class="primario" @click="abrirNuevaTarea">+ Nueva tarea</button>
-    </div>
-
-    <div class="sistemas-vinculados">
-      <span v-for="s in proyecto.sistemas" :key="s.id" class="chip-sistema">
-        {{ s.nombre }}
-        <button title="Desvincular" @click="desvincularSistema(s.id)">✕</button>
-      </span>
-
-      <span v-if="sistemasDisponibles.length" class="vincular">
-        <select v-model="sistemaAVincular">
-          <option value="">Vincular sistema...</option>
-          <option v-for="s in sistemasDisponibles" :key="s.id" :value="s.id">{{ s.nombre }}</option>
-        </select>
-        <button :disabled="!sistemaAVincular" @click="vincularSistema">Vincular</button>
-      </span>
-    </div>
-
-    <!-- Un solo sistema: lista simple, sin cabeceras de grupo. -->
-    <template v-if="!modoAgrupado">
-      <p v-if="tareasSimples.length === 0" class="vacio">Sin tareas.</p>
-      <TarjetaTarea
-        v-for="t in tareasSimples"
-        :key="t.id"
-        :tarea="t"
-        @editar="abrirEditarTarea"
-        @borrar="borrarTarea"
-        @nueva-subtarea="abrirNuevaSubtarea"
-        @cambiar-estado="cambiarEstado"
-      />
-    </template>
-
-    <!-- Varios sistemas: agrupado, una cabecera por sistema. -->
-    <template v-else>
-      <div v-for="grupo in proyecto.tareasPorSistema" :key="grupo.sistema.id" class="grupo">
-        <h3>{{ grupo.sistema.nombre }}</h3>
-        <p v-if="grupo.tareas.length === 0" class="vacio">Sin tareas.</p>
-        <TarjetaTarea
-          v-for="t in grupo.tareas"
-          :key="t.id"
-          :tarea="t"
-          @editar="abrirEditarTarea"
-          @borrar="borrarTarea"
-          @nueva-subtarea="abrirNuevaSubtarea"
-          @cambiar-estado="cambiarEstado"
-        />
+      <div class="fechas-proyecto">
+        <label>Inicio <input type="date" v-model="inicioProyecto" @focus="sincronizarFechasProyecto" @change="guardarFechasProyecto" /></label>
+        <label>Fin <input type="date" v-model="finProyecto" @focus="sincronizarFechasProyecto" @change="guardarFechasProyecto" /></label>
       </div>
-    </template>
+    </div>
+
+    <div class="leyenda">
+      <span v-for="e in estadosOrdenados" :key="e.id" class="chip-leyenda" :style="{ backgroundColor: e.color }">{{ e.nombre }}</span>
+    </div>
+
+    <p v-if="cargando">Cargando...</p>
+    <p v-else-if="error" class="error">{{ error }}</p>
+
+    <p v-else-if="!rango" class="vacio">
+      Este proyecto todavía no tiene fechas. Define Inicio/Fin arriba, o ponle fechas a una tarea, para ver el cronograma.
+    </p>
+
+    <div v-else class="contenedor-grid">
+      <table class="grid">
+        <colgroup>
+          <col style="width: 360px" />
+          <col style="width: 110px" />
+          <col v-for="dia in columnas.dias" :key="dia.fecha" style="width: 30px" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="sticky sticky-1 esquina" rowspan="2">Tarea</th>
+            <th class="sticky sticky-2 esquina" rowspan="2">Asignado</th>
+            <th v-for="mes in columnas.meses" :key="mes.mesKey" :colspan="mes.colspan" class="celda-mes">{{ mes.label }}</th>
+          </tr>
+          <tr>
+            <th v-for="dia in columnas.dias" :key="dia.fecha" class="celda-dia">{{ dia.diaMes }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-if="modoAgrupado">
+            <template v-for="grupo in proyecto.tareasPorSistema" :key="grupo.sistema.id">
+              <tr class="fila-grupo">
+                <td class="titulo-grupo sticky sticky-1" colspan="2">
+                  {{ grupo.sistema.nombre }}
+                  <button @click="abrirNuevaTarea(grupo.sistema.id)">+ agregar</button>
+                </td>
+                <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
+              </tr>
+              <FilaTarea
+                v-for="t in grupo.tareas"
+                :key="t.id"
+                :tarea="t"
+                :dias="columnas.dias"
+                :estados="estados"
+                :responsables="responsables"
+                @editar="abrirEditarTarea"
+                @borrar="borrarTarea"
+                @nueva-subtarea="abrirNuevaSubtarea"
+                @cambiar-estado="cambiarEstadoInline"
+                @cambiar-responsable="cambiarResponsableInline"
+              />
+              <tr v-if="grupo.tareas.length === 0">
+                <td :colspan="2 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+              </tr>
+            </template>
+          </template>
+
+          <template v-else>
+            <tr class="fila-grupo">
+              <td class="titulo-grupo sticky sticky-1" colspan="2">
+                <button @click="abrirNuevaTarea(proyecto.sistemas[0]?.id ?? null)">+ agregar tarea</button>
+              </td>
+              <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
+            </tr>
+            <FilaTarea
+              v-for="t in tareasSimples"
+              :key="t.id"
+              :tarea="t"
+              :dias="columnas.dias"
+              :estados="estados"
+              :responsables="responsables"
+              @editar="abrirEditarTarea"
+              @borrar="borrarTarea"
+              @nueva-subtarea="abrirNuevaSubtarea"
+              @cambiar-estado="cambiarEstadoInline"
+              @cambiar-responsable="cambiarResponsableInline"
+            />
+            <tr v-if="tareasSimples.length === 0">
+              <td :colspan="2 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
 
     <ModalDialogo v-if="mostrarModalTarea" :titulo="tituloModal()" @cerrar="mostrarModalTarea = false">
       <form @submit.prevent="guardarTarea">
         <p>
-          <label>Título<br /><input v-model="formTarea.titulo" required autofocus /></label>
+          <label>Título<br /><input ref="inputTituloRef" v-model="formTarea.titulo" required autofocus /></label>
         </p>
-        <p v-if="pedirSistemaEnFormulario">
-          <label>
-            Sistema<br />
-            <select v-model="formTarea.sistema_id" required>
-              <option value="" disabled>Elige un sistema...</option>
-              <option v-for="s in proyecto.sistemas" :key="s.id" :value="s.id">{{ s.nombre }}</option>
-            </select>
-          </label>
-        </p>
-        <p>
-          <label>Responsable<br /><input v-model="formTarea.responsable" /></label>
-        </p>
-        <p>
-          <label>
-            Estado<br />
-            <select v-model="formTarea.estado">
-              <option v-for="e in ESTADOS" :key="e.valor" :value="e.valor">{{ e.etiqueta }}</option>
-            </select>
-          </label>
-        </p>
+        <template v-if="!tareaEnEdicion">
+          <p>
+            <label>
+              Responsable<br />
+              <select v-model="formTarea.responsable_id">
+                <option value="">Sin asignar</option>
+                <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+              </select>
+            </label>
+          </p>
+          <p>
+            <label>
+              Estado<br />
+              <select v-model="formTarea.estado_id">
+                <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
+              </select>
+            </label>
+          </p>
+        </template>
         <p class="fila-fechas">
           <label>Inicio<br /><input type="date" v-model="formTarea.inicio" /></label>
           <label>Fin<br /><input type="date" v-model="formTarea.fin" /></label>
@@ -268,49 +341,86 @@ async function cambiarEstado(tarea, nuevoEstado) {
 .volver {
   margin-bottom: 0.5rem;
 }
-.barra {
+.encabezado {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.sistemas-vinculados {
-  display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0.5rem 0 1.5rem;
+  gap: 1rem;
 }
-.chip-sistema {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: var(--bg-suave);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.2rem 0.4rem 0.2rem 0.7rem;
+.fechas-proyecto {
+  display: flex;
+  gap: 1rem;
   font-size: 0.85rem;
 }
-.chip-sistema button {
-  border: none;
-  background: transparent;
-  padding: 0 0.2rem;
+.leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 1rem;
 }
-.vincular {
-  display: inline-flex;
-  gap: 0.35rem;
-}
-.grupo {
-  margin-bottom: 1.5rem;
-}
-.grupo h3 {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.25rem;
-  margin-bottom: 0.5rem;
+.chip-leyenda {
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
 }
 .vacio {
+  opacity: 0.75;
+}
+
+.contenedor-grid {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+table.grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 0.85rem;
+}
+table.grid th, table.grid td {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 0.25rem 0.4rem;
+}
+.sticky {
+  position: sticky;
+  background: var(--bg);
+  z-index: 2;
+}
+.sticky-1 { left: 0; }
+.sticky-2 { left: 360px; }
+th.sticky.esquina {
+  background: var(--bg-suave);
+  z-index: 3;
+}
+.celda-mes, .celda-dia {
+  text-align: center;
+  background: var(--bg-suave);
+  font-weight: 600;
+}
+.celda-dia {
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+.fila-grupo .titulo-grupo {
+  background: var(--bg-suave);
+  font-weight: 700;
+  z-index: 2;
+}
+.fila-grupo .titulo-grupo button {
+  margin-left: 0.75rem;
+  font-weight: 400;
+}
+.relleno-grupo {
+  background: var(--bg-suave);
+}
+.vacio-fila {
   opacity: 0.7;
-  font-size: 0.9rem;
-  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
 }
 .fila-fechas {
   display: flex;

@@ -1,0 +1,166 @@
+<script setup>
+import { ref } from 'vue';
+import CeldaBarra from './CeldaBarra.vue';
+
+// Fragmento con más de una <tr> raíz: la propia tarea + una <tr> por cada
+// subtarea (un solo nivel, según CLAUDE.md). Así cada una queda como fila
+// independiente de la tabla, con sangría visual en vez de anidamiento real.
+const props = defineProps({
+  tarea: { type: Object, required: true },
+  dias: { type: Array, required: true },
+  estados: { type: Array, required: true },
+  responsables: { type: Array, required: true },
+});
+
+// Plegado: colapsado por defecto, cada tarea recuerda su propio estado.
+const expandido = ref(false);
+
+const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable']);
+
+function colorEstado(estadoId) {
+  return props.estados.find((e) => e.id === estadoId)?.color ?? '#9AA0A6';
+}
+function colorResponsable(responsableId) {
+  if (!responsableId) return '#C7CBD1';
+  return props.responsables.find((r) => r.id === responsableId)?.color ?? '#9AA0A6';
+}
+function onCambiarEstado(tarea, ev) {
+  emit('cambiar-estado', tarea, Number(ev.target.value));
+}
+function onCambiarResponsable(tarea, ev) {
+  const valor = ev.target.value;
+  emit('cambiar-responsable', tarea, valor === '' ? null : Number(valor));
+}
+</script>
+
+<template>
+  <tr class="fila-tarea">
+    <td class="col-tarea sticky sticky-1">
+      <span class="bloque-titulo">
+        <button
+          v-if="tarea.subtareas.length"
+          class="boton-plegar"
+          :title="expandido ? 'Ocultar subtareas' : 'Mostrar subtareas'"
+          @click="expandido = !expandido"
+        >{{ expandido ? '▾' : '▸' }}</button>
+        <span v-else class="boton-plegar-hueco"></span>
+        <select class="chip chip-estado" :value="tarea.estado_id" :style="{ backgroundColor: colorEstado(tarea.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === tarea.estado_id)?.nombre ?? '')" @change="onCambiarEstado(tarea, $event)">
+          <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
+        </select>
+        <span class="titulo" :title="tarea.titulo">{{ tarea.titulo }}</span>
+      </span>
+      <span class="botones">
+        <button title="Nueva subtarea" @click="emit('nueva-subtarea', tarea)">+ sub</button>
+        <button title="Editar" @click="emit('editar', tarea)">✎</button>
+        <button title="Borrar" @click="emit('borrar', tarea)">🗑</button>
+      </span>
+    </td>
+    <td class="col-asignado sticky sticky-2">
+      <select class="chip" :value="tarea.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(tarea.responsable_id) }" @change="onCambiarResponsable(tarea, $event)">
+        <option value="">Sin asignar</option>
+        <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+      </select>
+    </td>
+    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" />
+  </tr>
+
+  <template v-if="expandido">
+    <tr v-for="sub in tarea.subtareas" :key="sub.id" class="fila-tarea fila-subtarea">
+      <td class="col-tarea sticky sticky-1">
+        <span class="bloque-titulo con-sangria">
+          <select class="chip chip-estado" :value="sub.estado_id" :style="{ backgroundColor: colorEstado(sub.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === sub.estado_id)?.nombre ?? '')" @change="onCambiarEstado(sub, $event)">
+            <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
+          </select>
+          <span class="titulo" :title="sub.titulo">{{ sub.titulo }}</span>
+        </span>
+        <span class="botones">
+          <button title="Editar" @click="emit('editar', sub)">✎</button>
+          <button title="Borrar" @click="emit('borrar', sub)">🗑</button>
+        </span>
+      </td>
+      <td class="col-asignado sticky sticky-2">
+        <select class="chip" :value="sub.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(sub.responsable_id) }" @change="onCambiarResponsable(sub, $event)">
+          <option value="">Sin asignar</option>
+          <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+        </select>
+      </td>
+      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" />
+    </tr>
+  </template>
+</template>
+
+<style scoped>
+/* Debe coincidir con los anchos del <colgroup> en DetalleProyecto.vue
+   (360px la columna Tarea) para que la columna Asignado quede pegada justo
+   después al hacer scroll horizontal. */
+.sticky {
+  position: sticky;
+  background: var(--bg);
+  z-index: 2;
+}
+.sticky-1 { left: 0; }
+.sticky-2 { left: 360px; }
+
+.col-tarea {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bloque-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow: hidden;
+  min-width: 0;
+}
+.con-sangria {
+  padding-left: 1.25rem;
+}
+.titulo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.boton-plegar, .boton-plegar-hueco {
+  flex-shrink: 0;
+  width: 1.1rem;
+  text-align: center;
+}
+.boton-plegar {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+.chip-estado {
+  flex-shrink: 0;
+  width: auto;
+  max-width: 5.5rem;
+}
+.botones {
+  display: none;
+  flex-shrink: 0;
+}
+.fila-tarea:hover .botones {
+  display: flex;
+  gap: 0.15rem;
+}
+.botones button {
+  padding: 0.05rem 0.3rem;
+  font-size: 0.75rem;
+}
+.chip {
+  width: 100%;
+  color: white;
+  border: none;
+  border-radius: 999px;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  appearance: none;
+  text-align: center;
+}
+</style>

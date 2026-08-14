@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import ModalDialogo from '../components/ModalDialogo.vue';
 import { api } from '../api.js';
+import { hoyISO, finDeMesActualISO } from '../fechas.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
@@ -38,12 +39,17 @@ function abrirProyecto(id) {
 // --- Modal "Nuevo proyecto" ---
 const mostrarModalNuevo = ref(false);
 const nombreNuevoProyecto = ref('');
+const inicioNuevoProyecto = ref('');
+const finNuevoProyecto = ref('');
 const sistemasCatalogo = ref([]);
 const sistemasMarcados = ref([]); // ids de sistema marcados en el multi-select
 
 async function abrirModalNuevo() {
   try {
     nombreNuevoProyecto.value = '';
+    // Por defecto: hoy -> fin de este mes. El usuario puede cambiarlas.
+    inicioNuevoProyecto.value = hoyISO();
+    finNuevoProyecto.value = finDeMesActualISO();
     sistemasCatalogo.value = await api.sistemas.listar();
     // El sistema actual ya viene pre-marcado: es donde estás parado.
     sistemasMarcados.value = [Number(props.id)];
@@ -58,7 +64,11 @@ async function crearProyecto() {
   if (!nombre || sistemasMarcados.value.length === 0) return;
 
   try {
-    const creado = await api.proyectos.crear({ nombre });
+    const creado = await api.proyectos.crear({
+      nombre,
+      inicio: inicioNuevoProyecto.value || null,
+      fin: finNuevoProyecto.value || null,
+    });
     // El endpoint de creación solo guarda el nombre; los vínculos a sistema se
     // hacen con llamadas separadas al endpoint ya existente de vincular.
     for (const sistemaId of sistemasMarcados.value) {
@@ -108,6 +118,10 @@ async function borrarProyecto(proyecto) {
         <p>
           <label>Nombre<br /><input v-model="nombreNuevoProyecto" autofocus required /></label>
         </p>
+        <p class="fila-fechas">
+          <label>Inicio<br /><input type="date" v-model="inicioNuevoProyecto" /></label>
+          <label>Fin<br /><input type="date" v-model="finNuevoProyecto" /></label>
+        </p>
         <p>
           Sistemas<br />
           <label v-for="s in sistemasCatalogo" :key="s.id" class="opcion-sistema">
@@ -150,6 +164,10 @@ async function borrarProyecto(proyecto) {
 .opcion-sistema {
   display: block;
   padding: 0.15rem 0;
+}
+.fila-fechas {
+  display: flex;
+  gap: 1rem;
 }
 .acciones-formulario {
   display: flex;
