@@ -4,8 +4,10 @@ import { useRouter } from 'vue-router';
 import FormularioProyecto from '../components/FormularioProyecto.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import { api } from '../api.js';
+import { usePermisos } from '../composables/usePermisos.js';
 
 const router = useRouter();
+const { esPM } = usePermisos();
 
 const sistemas = ref([]);
 const proyectos = ref([]); // cada uno trae sistemaIds: [] (ver server/routes/proyectos.js)
@@ -84,7 +86,7 @@ function abrirProyecto(id) {
               <option value="inactivos">Solo inactivos</option>
             </select>
           </label>
-          <button class="primario" @click="formularioRef.abrir()">+ Crear proyecto</button>
+          <button v-if="esPM" class="primario" @click="formularioRef.abrir()">+ Crear proyecto</button>
         </div>
       </div>
       <div class="rejilla">

@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { identidad, soloPM } from '../middleware/identidad.js';
 
 export const responsablesRouter = Router();
 
 const ROLES_VALIDOS = ['PM', 'RESPONSABLE'];
 
+// GET queda SIN middleware a propósito: Login.vue lo usa para validar el
+// correo antes de que exista sesión — exigir identidad aquí bloquearía el
+// login por completo (huevo y gallina).
 responsablesRouter.get('/', (req, res) => {
   res.json(db.prepare('SELECT * FROM responsable ORDER BY nombre').all());
 });
 
-responsablesRouter.post('/', (req, res) => {
+responsablesRouter.post('/', identidad, soloPM, (req, res) => {
   const { nombre, correo, rol, color, activo = 1 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
   if (!correo) return res.status(400).json({ error: 'correo es obligatorio' });
@@ -31,7 +35,7 @@ responsablesRouter.post('/', (req, res) => {
   }
 });
 
-responsablesRouter.put('/:id', (req, res) => {
+responsablesRouter.put('/:id', identidad, soloPM, (req, res) => {
   const existente = db.prepare('SELECT * FROM responsable WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Responsable no encontrado' });
 
@@ -59,7 +63,7 @@ responsablesRouter.put('/:id', (req, res) => {
 });
 
 // Si hay tareas o avances usando este responsable, la FK impide borrarlo.
-responsablesRouter.delete('/:id', (req, res) => {
+responsablesRouter.delete('/:id', identidad, soloPM, (req, res) => {
   try {
     db.prepare('DELETE FROM responsable WHERE id = ?').run(req.params.id);
     res.status(204).end();

@@ -42,10 +42,12 @@ Dos roles, definidos en el catálogo de responsables:
 catálogo de responsables; según el rol de ese correo se habilitan las acciones.
 Nada de contraseñas.
 
-> **Pendiente (Paso 4):** el arrastre de barras para reprogramar fechas hoy está
-> SIEMPRE activo. En el Paso 4 debe restringirse solo al rol PM. Hay un marcador
-> `// TODO Paso 4: solo rol PM puede arrastrar fechas` en `CeldaBarra.vue`, justo
-> donde arranca el arrastre.
+> **Gates pendientes de activar en el Paso 4** (hoy todo abierto porque aún no hay
+> login/rol en sesión):
+> - Arrastre de barras solo para PM → marcador `// TODO Paso 4: solo rol PM puede
+>   arrastrar fechas` en `CeldaBarra.vue`.
+> - Sección **Administración** del menú lateral solo para PM → marcador
+>   `// TODO Paso 4: ocultar Administración a rol RESPONSABLE`.
 
 ---
 
@@ -78,10 +80,12 @@ seguimiento/
   client/
     src/
       components/
+        AppLayout.vue         <- layout con menú lateral "PROYECTOS AICOM" (colapsable)
         GridSeguimiento.vue   <- grid de cronograma REUTILIZABLE (ver nota abajo)
         FilaTarea.vue
         CeldaBarra.vue
       views/
+        ListaSistemas.vue     <- Inicio: 3 zonas + filtro de estado + "Crear proyecto"
         DetalleProyecto.vue   <- cronograma de UN proyecto (usa GridSeguimiento)
         DetalleSistema.vue    <- lista de proyectos del sistema + botón cronograma
       composables/
@@ -96,24 +100,31 @@ seguimiento/
 **sistema**: `id`, `nombre`, `orden`
 
 **proyecto**: `id`, `nombre`, `inicio` (ISO), `fin` (ISO), `orden`, `responsable_id`
-(FK nullable a responsable)
+(FK nullable a responsable), `estado` (`Activo` | `Inactivo` | `Finalizado`)
 - `inicio`/`fin` los define el PM y marcan el rango base del cronograma.
 - `responsable_id`: responsable del proyecto (opcional); se muestra como chip de
   color junto al nombre del proyecto.
-- **Pendiente (Paso 3):** agregar columna `estado` de proyecto
-  (`Activo` | `Inactivo` | `Finalizado`). Decisión ya tomada: **columna explícita
-  y manual** (no derivada). Cuando todas las tareas del proyecto estén Finalizadas,
-  el sistema puede *sugerir* cerrarlo, pero no lo cierra solo. Un filtro en el
-  listado permitirá ver activos / inactivos / finalizados / no-finalizados
-  (no-finalizados = activos + inactivos, filtro por defecto).
+- `estado`: **columna explícita y manual** (no derivada). Un proyecto nuevo nace
+  siempre en `Activo` (el POST ignora cualquier estado que le manden). El estado
+  se cambia solo desde "Editar proyecto"; el PUT lo valida contra los 3 valores.
+  - `Activo` = en gestión, visible en el listado.
+  - `Inactivo` = pausado; se oculta del listado por defecto, pero no está terminado
+    (se puede retomar).
+  - `Finalizado` = terminado; se oculta del listado por defecto.
+  - **Nota:** el estado de PROYECTO es un catálogo distinto del estado de TAREA
+    (ver `estado` abajo). No se unifican: viven en niveles diferentes.
+  - *Pendiente futuro (no urgente):* sugerir cerrar el proyecto cuando todas sus
+    tareas estén Finalizadas (solo sugerir, no cerrar solo). No implementado aún.
 
 **proyecto_sistema** (puente N:M, 0..N): `proyecto_id` (FK), `sistema_id` (FK) — PK compuesta
 - El **tipo** de proyecto (propio/general/sin-sistema) se deriva contando estas
   filas: 0 = sin sistema, 1 = propio, >1 = general.
 
-**estado** (catálogo GLOBAL): `id`, `nombre`, `color` (hex), `orden`
+**estado** (catálogo GLOBAL de TAREAS): `id`, `nombre`, `color` (hex), `orden`
 - Semilla: Finalizado, En Curso, Pendiente, Pruebas, Stand By.
 - **Pendiente** es el estado por defecto de una tarea nueva.
+- Aplica solo a tareas (pinta las barras del cronograma). No confundir con el
+  `estado` de proyecto (Activo/Inactivo/Finalizado), que es otro concepto.
 
 **responsable** (catálogo GLOBAL = usuarios): `id`, `nombre`, `correo` (para
 login), `rol` (`PM` | `RESPONSABLE`), `color` (hex distintivo), `activo`
@@ -138,7 +149,7 @@ sin sistema), `tarea_padre_id` (FK a `tarea`, nullable → subtarea),
 
 ---
 
-## Colores (SEPARAR marca de estados)
+## Colores (SEPARAR marca, estado de tarea y estado de proyecto)
 
 ### Marca (menús, botones, encabezados) — derivada del manual interno
 - Primario (magenta): `#C2185B`
@@ -149,22 +160,30 @@ sin sistema), `tarea_padre_id` (FK a `tarea`, nullable → subtarea),
 Se aplica en TODAS las pantallas desde el primer paso. Si tienes la imagen del
 manual, puedes afinar los tonos a partir de ella.
 
-### Estados (semánticos, del Excel) — viven en el catálogo `estado.color`
+### Estado de TAREA (semántico, del Excel) — viven en el catálogo `estado.color`
 - Finalizado: `#4CAF50` (verde)
 - En Curso: `#E8820E` (naranja)
 - Pendiente: `#9AA0A6` (gris)
 - Pruebas: `#7E57C2` (morado)
 - Stand By: `#17A2B8` (teal)
 
+### Estado de PROYECTO (chip propio) — deliberadamente distinto de los de tarea
+Para que NO se confunda visualmente con los chips de estado de tarea:
+- Activo: fondo azul `#2563EB`, texto blanco.
+- Inactivo: fondo ámbar `#D97706`, texto blanco.
+- Finalizado: fondo gris claro `#E5E7EB`, texto gris `#6B7280`.
+
 ---
 
 ## Interfaz (pocas pantallas, menú lateral)
 
-**Menú vertical** (barra lateral izquierda, con el título **"PROYECTOS AICOM"** y
-los colores de marca) con dos zonas principales: **Seguimiento de Proyectos** y
-**Administración** (creación de proyectos + catálogos de Estados y Responsables;
-la administración es solo para PM). *(El menú lateral aún no está construido; va
-en el Paso 3.)*
+**Menú vertical** (`AppLayout.vue`, barra lateral izquierda, título
+**"PROYECTOS AICOM"** con colores de marca, **colapsable** para recuperar ancho
+en el cronograma) con dos zonas:
+- **Seguimiento de Proyectos** → Inicio (las 3 zonas).
+- **Administración** → Estados, Responsables, Crear proyecto.
+  Hoy visible para todos; en el Paso 4 se oculta a RESPONSABLE (ver gate arriba).
+Todas las vistas se renderizan dentro de este layout. El ítem activo se resalta.
 
 ### Inicio (Seguimiento) — estilo DevOps
 Todos los sistemas con sus proyectos a la vista, en tres zonas, en este orden:
@@ -173,15 +192,24 @@ Todos los sistemas con sus proyectos a la vista, en tres zonas, en este orden:
 2. Zona **"Proyectos generales"** (`COUNT(sistema) > 1`).
 3. Zona **"Sin sistema"** (`COUNT(sistema) = 0`).
 
+Cada tarjeta de proyecto muestra su **chip de estado** (Activo/Inactivo/Finalizado)
+con los colores de arriba.
+
 Botón global **"+ Crear proyecto"** arriba (color de marca): abre un formulario
 con nombre, fechas inicio/fin y un **selector múltiple de sistemas** que puede
 quedar vacío. Según cuántos sistemas se marquen, el proyecto cae solo en su zona
 (0/1/varios). Se conserva además el atajo **"+ Nuevo proyecto"** dentro de cada
 tarjeta de sistema (crea uno propio ya pre-vinculado a ese sistema).
 
-Arriba, dos **filtros** (aún NO construidos, van en el Paso 3): por **Sistema**
-(muestra sus proyectos) y por **Proyecto** (permite ver un general que abarca
-varios sistemas).
+**Filtro de estado** (junto a "+ Crear proyecto"): opciones "No finalizados"
+[DEFAULT: activos + inactivos], "Todos", "Solo finalizados", etc. Se aplica a las
+3 zonas por igual (todas leen de una sola lista ya filtrada). Los proyectos
+Finalizados se ocultan por defecto.
+
+**Filtros por Sistema / por Proyecto — APLAZADOS con criterio.** Con el volumen
+actual (pocos proyectos, todo cabe en pantalla, las tarjetas ya separan por
+sistema) no aportan. Reevaluar cuando el volumen de proyectos por sistema lo
+justifique (buscar entre muchos, o cruzar estado+sistema). No construir por ahora.
 
 ### Vista de Seguimiento — como el Excel (grid reutilizable)
 El grid del cronograma vive en un **único componente `GridSeguimiento.vue`**,
@@ -197,6 +225,8 @@ etc.) se hace una sola vez y aplica a ambas vistas.
 - **Jerarquía padre/subtarea:** la tarea **padre** (la que tiene subtareas) se
   muestra en **negrita**; las **subtareas** van **indentadas** a la derecha
   (~24px). Un solo nivel de sangría (el modelo permite solo un nivel).
+- **Cabecera del cronograma:** junto al nombre del proyecto se muestra el **chip
+  de estado del proyecto** y el rango de fechas.
 - **Escala de tiempo a la derecha, como el XLS:** **2 filas** — fila superior =
   **MES**, fila inferior = **número de día**, **solo de lunes a viernes**, sin
   agrupar por semana. Cada tarea dibuja una **barra** del `inicio` al `fin`,
@@ -269,18 +299,19 @@ espacio horizontal; rápido de leer y editar. Que se sienta ágil, no un formula
    cronograma unificado por sistema, arrastre de barras para reprogramar fechas,
    título en una línea con tooltip, jerarquía padre-negrita / subtarea-indentada.
    *(Pendiente futuro: comentarios de avance por día — aún no implementado.)*
-3. **[EN CURSO] Inicio estilo DevOps + creación/administración de proyectos** (los
-   3 tipos) + **menú lateral vertical** con título "PROYECTOS AICOM" y colores de
-   marca. "Vincular sistema(s)" solo al crear/editar un proyecto, no al navegar.
+3. **[HECHO] Inicio estilo DevOps + creación/administración de proyectos + menú
+   lateral.**
    - [HECHO] Pantalla de Inicio con las 3 zonas (Sistemas / Generales / Sin sistema).
    - [HECHO] Botón global "+ Crear proyecto" (0..N sistemas) + atajo por sistema.
-   - [PENDIENTE] Los 2 filtros (por Sistema / por Proyecto).
-   - [PENDIENTE] Menú lateral vertical "PROYECTOS AICOM".
-   - [PENDIENTE] Estado de proyecto (columna explícita manual) + filtro
-     activos/inactivos/finalizados/no-finalizados.
-4. **[PENDIENTE] Login por correo + permisos por rol** (PM vs RESPONSABLE).
-   Incluye activar el gate de rol PM en el arrastre de fechas
-   (`// TODO Paso 4` en `CeldaBarra.vue`).
+   - [HECHO] Menú lateral vertical "PROYECTOS AICOM" (colapsable; Seguimiento +
+     Administración con Estados, Responsables, Crear proyecto).
+   - [HECHO] Estado de proyecto (columna explícita manual) con guardado, filtro
+     "No finalizados" por defecto, y chip de color en tarjeta y cabecera.
+   - [APLAZADO con criterio] Los 2 filtros de Inicio (por Sistema / por Proyecto):
+     reevaluar cuando el volumen lo justifique (ver sección Inicio).
+4. **[SIGUIENTE] Login por correo + permisos por rol** (PM vs RESPONSABLE).
+   Incluye activar los gates pendientes: arrastre solo-PM (`// TODO Paso 4` en
+   `CeldaBarra.vue`) y Administración solo-PM (`// TODO Paso 4` en el menú).
 5. **[PENDIENTE] Fase 1:** incidencias por sistema desde Jira Cloud (JQL → `incidencia`).
 6. **[PENDIENTE] Fase 2:** botón "Generar resumen" de los avances del día por
    proyecto, para enviarlo por correo.
@@ -296,3 +327,5 @@ espacio horizontal; rápido de leer y editar. Que se sienta ágil, no un formula
 - Ante una decisión de diseño con más de una opción razonable, **pregúntame**.
 - **Un cambio, un propósito:** no mezcles un arreglo y una feature nueva en el
   mismo cambio (como un commit limpio).
+- **"Verificado por lógica" ≠ "se ve bien":** lo visual y los flujos se confirman
+  en el navegador, no solo con pruebas de cálculo.

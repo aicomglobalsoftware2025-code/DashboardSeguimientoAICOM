@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { identidad, soloPM } from '../middleware/identidad.js';
 
 export const proyectosRouter = Router();
 
@@ -72,7 +73,7 @@ proyectosRouter.get('/:id', (req, res) => {
   res.json({ ...proyecto, sistemas, tareasPorSistema });
 });
 
-proyectosRouter.post('/', (req, res) => {
+proyectosRouter.post('/', identidad, soloPM, (req, res) => {
   const { nombre, inicio = null, fin = null, responsable_id = null, orden = 0 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
   // Un proyecto nuevo SIEMPRE nace 'Activo': no se acepta 'estado' del
@@ -89,7 +90,7 @@ proyectosRouter.post('/', (req, res) => {
   }
 });
 
-proyectosRouter.put('/:id', (req, res) => {
+proyectosRouter.put('/:id', identidad, soloPM, (req, res) => {
   const { nombre, inicio, fin, responsable_id, estado, orden } = req.body;
   const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
@@ -117,13 +118,13 @@ proyectosRouter.put('/:id', (req, res) => {
   }
 });
 
-proyectosRouter.delete('/:id', (req, res) => {
+proyectosRouter.delete('/:id', identidad, soloPM, (req, res) => {
   db.prepare('DELETE FROM proyecto WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
 
 // Vincular un sistema a un proyecto.
-proyectosRouter.post('/:id/sistemas', (req, res) => {
+proyectosRouter.post('/:id/sistemas', identidad, soloPM, (req, res) => {
   const { sistema_id } = req.body;
   if (!sistema_id) return res.status(400).json({ error: 'sistema_id es obligatorio' });
 
@@ -141,7 +142,7 @@ proyectosRouter.post('/:id/sistemas', (req, res) => {
 // Desvincular un sistema de un proyecto.
 // Falla si ya hay tareas de ese proyecto en ese sistema (la FK compuesta de
 // 'tarea' lo impide) — hay que borrar o reasignar esas tareas primero.
-proyectosRouter.delete('/:id/sistemas/:sistemaId', (req, res) => {
+proyectosRouter.delete('/:id/sistemas/:sistemaId', identidad, soloPM, (req, res) => {
   try {
     db.prepare('DELETE FROM proyecto_sistema WHERE proyecto_id = ? AND sistema_id = ?').run(
       req.params.id,

@@ -10,11 +10,9 @@ const router = useRouter();
 const datos = ref(null); // { sistema, proyectos, tareasPorProyecto }
 const estados = ref([]);
 const responsables = ref([]);
-const cargando = ref(true);
 const error = ref(null);
 
 async function cargar() {
-  cargando.value = true;
   error.value = null;
   try {
     const [c, listaEstados, listaResponsables] = await Promise.all([
@@ -27,8 +25,6 @@ async function cargar() {
     responsables.value = listaResponsables;
   } catch (e) {
     error.value = e.message;
-  } finally {
-    cargando.value = false;
   }
 }
 
@@ -58,8 +54,10 @@ const basesRango = computed(() => (datos.value ? datos.value.proyectos.map((p) =
     <h2>Cronograma de {{ datos.sistema.nombre }}</h2>
     <p class="subtitulo">Todos los proyectos vinculados a este sistema, en un solo cronograma.</p>
 
-    <p v-if="cargando">Cargando...</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
+    <!-- Ver nota igual en DetalleProyecto.vue: GridSeguimiento se mantiene
+         montado en los refrescos para no perder su estado interno (ej. el
+         modal de "crear otra tarea seguida"). -->
+    <p v-if="error" class="error">{{ error }}</p>
     <p v-else-if="grupos.length === 0" class="vacio">Este sistema todavía no tiene proyectos vinculados.</p>
 
     <GridSeguimiento

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { identidad, soloPM } from '../middleware/identidad.js';
 
 export const estadosRouter = Router();
 
@@ -7,7 +8,7 @@ estadosRouter.get('/', (req, res) => {
   res.json(db.prepare('SELECT * FROM estado ORDER BY orden, nombre').all());
 });
 
-estadosRouter.post('/', (req, res) => {
+estadosRouter.post('/', identidad, soloPM, (req, res) => {
   const { nombre, color, orden = 0 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
   if (!color) return res.status(400).json({ error: 'color es obligatorio' });
@@ -23,7 +24,7 @@ estadosRouter.post('/', (req, res) => {
   }
 });
 
-estadosRouter.put('/:id', (req, res) => {
+estadosRouter.put('/:id', identidad, soloPM, (req, res) => {
   const existente = db.prepare('SELECT * FROM estado WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Estado no encontrado' });
 
@@ -45,7 +46,7 @@ estadosRouter.put('/:id', (req, res) => {
 });
 
 // Si hay tareas usando este estado, la FK (estado_id NOT NULL) impide borrarlo.
-estadosRouter.delete('/:id', (req, res) => {
+estadosRouter.delete('/:id', identidad, soloPM, (req, res) => {
   try {
     db.prepare('DELETE FROM estado WHERE id = ?').run(req.params.id);
     res.status(204).end();

@@ -5,18 +5,18 @@ import ModalDialogo from '../components/ModalDialogo.vue';
 import GridSeguimiento from '../components/GridSeguimiento.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import { api } from '../api.js';
+import { usePermisos } from '../composables/usePermisos.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
+const { esPM } = usePermisos();
 
 const proyecto = ref(null);
 const estados = ref([]);
 const responsables = ref([]);
-const cargando = ref(true);
 const error = ref(null);
 
 async function cargar() {
-  cargando.value = true;
   error.value = null;
   try {
     const [p, listaEstados, listaResponsables] = await Promise.all([
@@ -29,8 +29,6 @@ async function cargar() {
     responsables.value = listaResponsables;
   } catch (e) {
     error.value = e.message;
-  } finally {
-    cargando.value = false;
   }
 }
 
@@ -105,12 +103,17 @@ async function guardarProyecto() {
           {{ proyecto.inicio ?? '—' }} → {{ proyecto.fin ?? '—' }}
         </span>
         <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
-        <button @click="abrirEditarProyecto">✎ Editar</button>
+        <button v-if="esPM" @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
 
-    <p v-if="cargando">Cargando...</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
+    <!-- GridSeguimiento se mantiene SIEMPRE montado una vez que "proyecto" ya
+         cargó una vez (el v-if de la sección padre garantiza eso). Si aquí
+         se ocultara con "cargando" en cada refresco, Vue destruiría y
+         recrearía el componente en cada @cambio (crear tarea, cambiar
+         estado, arrastrar...), perdiendo su estado interno — por eso el
+         modal de "crear otra tarea seguida" nunca volvía a aparecer. -->
+    <p v-if="error" class="error">{{ error }}</p>
 
     <GridSeguimiento
       v-else

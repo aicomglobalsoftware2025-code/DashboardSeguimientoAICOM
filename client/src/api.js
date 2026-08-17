@@ -1,8 +1,18 @@
 // Cliente fetch hacia /api. Analogía: es tu HttpClient tipado de .NET,
 // pero como funciones planas en vez de una clase con inyección de dependencias.
+import { useSesion } from './composables/useSesion.js';
+
 async function peticion(ruta, opciones = {}) {
+  // Identidad del usuario logueado (Paso 4 - parte 3): el backend la usa
+  // para saber quién pide qué y aplicar los permisos de rol. Se manda en
+  // TODAS las llamadas (aunque varios GET no la exijan) para no repartir
+  // esta lógica método por método.
+  const { usuario } = useSesion();
+  const headers = { 'Content-Type': 'application/json' };
+  if (usuario.value?.correo) headers['X-Usuario-Correo'] = usuario.value.correo;
+
   const res = await fetch(`/api${ruta}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     ...opciones,
   });
 
@@ -21,6 +31,11 @@ async function peticion(ruta, opciones = {}) {
   }
 
   if (!res.ok) {
+    // 403 siempre debe verse claro para el usuario, nunca fallar en
+    // silencio — se usa el mensaje del backend si vino, si no uno genérico.
+    if (res.status === 403) {
+      throw new Error(cuerpo?.error || 'No tienes permiso para esta acción.');
+    }
     throw new Error(cuerpo?.error || `Error ${res.status}`);
   }
   return cuerpo;

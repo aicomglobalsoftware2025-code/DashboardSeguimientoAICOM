@@ -2,6 +2,9 @@
 import { ref } from 'vue';
 import CeldaBarra from './CeldaBarra.vue';
 import { formatoCorto } from '../fechas.js';
+import { usePermisos } from '../composables/usePermisos.js';
+
+const { esPM } = usePermisos();
 
 // Fragmento con más de una <tr> raíz: la propia tarea + una <tr> por cada
 // subtarea (un solo nivel, según CLAUDE.md). Así cada una queda como fila
@@ -25,6 +28,10 @@ function colorEstado(estadoId) {
 function colorResponsable(responsableId) {
   if (!responsableId) return '#C7CBD1';
   return props.responsables.find((r) => r.id === responsableId)?.color ?? '#9AA0A6';
+}
+function nombreResponsable(responsableId) {
+  if (!responsableId) return 'Sin asignar';
+  return props.responsables.find((r) => r.id === responsableId)?.nombre ?? 'Sin asignar';
 }
 function onCambiarEstado(tarea, ev) {
   emit('cambiar-estado', tarea, Number(ev.target.value));
@@ -53,15 +60,16 @@ function onCambiarResponsable(tarea, ev) {
       </span>
       <span class="botones">
         <button title="Nueva subtarea" @click="emit('nueva-subtarea', tarea)">+ sub</button>
-        <button title="Editar" @click="emit('editar', tarea)">✎</button>
-        <button title="Borrar" @click="emit('borrar', tarea)">🗑</button>
+        <button v-if="esPM" title="Editar" @click="emit('editar', tarea)">✎</button>
+        <button v-if="esPM" title="Borrar" @click="emit('borrar', tarea)">🗑</button>
       </span>
     </td>
     <td class="col-asignado sticky sticky-2">
-      <select class="chip" :value="tarea.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(tarea.responsable_id) }" @change="onCambiarResponsable(tarea, $event)">
+      <select v-if="esPM" class="chip" :value="tarea.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(tarea.responsable_id) }" @change="onCambiarResponsable(tarea, $event)">
         <option value="">Sin asignar</option>
         <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
       </select>
+      <span v-else class="chip chip-solo-lectura" :style="{ backgroundColor: colorResponsable(tarea.responsable_id) }">{{ nombreResponsable(tarea.responsable_id) }}</span>
     </td>
     <td class="col-fecha sticky sticky-3">{{ formatoCorto(tarea.inicio) }}</td>
     <td class="col-fecha sticky sticky-4">{{ formatoCorto(tarea.fin) }}</td>
@@ -79,15 +87,16 @@ function onCambiarResponsable(tarea, ev) {
           <span class="titulo" :title="sub.titulo">{{ sub.titulo }}</span>
         </span>
         <span class="botones">
-          <button title="Editar" @click="emit('editar', sub)">✎</button>
-          <button title="Borrar" @click="emit('borrar', sub)">🗑</button>
+          <button v-if="esPM" title="Editar" @click="emit('editar', sub)">✎</button>
+          <button v-if="esPM" title="Borrar" @click="emit('borrar', sub)">🗑</button>
         </span>
       </td>
       <td class="col-asignado sticky sticky-2">
-        <select class="chip" :value="sub.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(sub.responsable_id) }" @change="onCambiarResponsable(sub, $event)">
+        <select v-if="esPM" class="chip" :value="sub.responsable_id ?? ''" :style="{ backgroundColor: colorResponsable(sub.responsable_id) }" @change="onCambiarResponsable(sub, $event)">
           <option value="">Sin asignar</option>
           <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
         </select>
+        <span v-else class="chip chip-solo-lectura" :style="{ backgroundColor: colorResponsable(sub.responsable_id) }">{{ nombreResponsable(sub.responsable_id) }}</span>
       </td>
       <td class="col-fecha sticky sticky-3">{{ formatoCorto(sub.inicio) }}</td>
       <td class="col-fecha sticky sticky-4">{{ formatoCorto(sub.fin) }}</td>
@@ -190,5 +199,12 @@ function onCambiarResponsable(tarea, ev) {
   font-weight: 600;
   appearance: none;
   text-align: center;
+}
+.chip-solo-lectura {
+  display: block;
+  cursor: default;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

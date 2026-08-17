@@ -2,6 +2,10 @@
 import { ref, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FormularioProyecto from './FormularioProyecto.vue';
+import { useSesion } from '../composables/useSesion.js';
+import { usePermisos } from '../composables/usePermisos.js';
+
+const { esPM } = usePermisos();
 
 // Layout raíz: barra lateral + área de contenido. App.vue solo renderiza
 // esto; el <router-view> vivía antes directo en App.vue y se movió aquí sin
@@ -30,6 +34,14 @@ function abrirCrearProyecto() {
 function onProyectoCreado() {
   router.push('/');
 }
+
+// Esta parte del Paso 4 SOLO muestra quién está logueado y permite salir —
+// todavía no restringe nada por rol (eso es la Parte 2, ver TODOs abajo).
+const { usuario, cerrarSesion } = useSesion();
+function salir() {
+  cerrarSesion();
+  router.push({ name: 'login' });
+}
 </script>
 
 <template>
@@ -48,15 +60,19 @@ function onProyectoCreado() {
           <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento }">Inicio</router-link>
         </div>
 
-        <!-- TODO Paso 4: ocultar toda esta sección "Administración" cuando
-             el responsable logueado tenga rol RESPONSABLE (solo PM administra). -->
-        <div class="seccion-menu">
+        <!-- Paso 4: solo PM administra (ver usePermisos.js / esPM). -->
+        <div v-if="esPM" class="seccion-menu">
           <h3>Administración</h3>
           <router-link to="/admin/estados" class="enlace-menu">Estados</router-link>
           <router-link to="/admin/responsables" class="enlace-menu">Responsables</router-link>
           <button class="enlace-menu boton-como-enlace" @click="abrirCrearProyecto">Crear proyecto</button>
         </div>
       </nav>
+
+      <div class="usuario-sidebar" :class="{ colapsado }">
+        <span v-if="!colapsado && usuario" class="nombre-usuario" :title="usuario.correo">{{ usuario.nombre }}</span>
+        <button class="boton-salir" title="Salir" @click="salir">{{ colapsado ? '⏻' : 'Salir' }}</button>
+      </div>
     </aside>
 
     <main class="contenido">
@@ -155,6 +171,32 @@ function onProyectoCreado() {
 }
 .boton-como-enlace {
   cursor: pointer;
+}
+
+.usuario-sidebar {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.usuario-sidebar.colapsado {
+  justify-content: center;
+  padding: 0.75rem 0.25rem;
+}
+.nombre-usuario {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.boton-salir {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.5rem;
 }
 
 .contenido {

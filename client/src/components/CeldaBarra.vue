@@ -2,6 +2,9 @@
 import { ref, computed } from 'vue';
 import { rangoVisibleBarra, indiceColumna } from '../fechas.js';
 import { api } from '../api.js';
+import { usePermisos } from '../composables/usePermisos.js';
+
+const { esPM } = usePermisos();
 
 // Dibuja la barra de una tarea como celdas <td> de una fila de tabla: una
 // celda vacía de relleno antes, una celda coloreada con colspan = duración
@@ -66,8 +69,9 @@ function zonaEnPunto(ev) {
 }
 
 function onPointerDown(ev) {
+  // Paso 4: solo rol PM puede arrastrar fechas.
+  if (!esPM.value) return;
   if (!indicesReales.value) return; // recortada o sin fechas: no se arrastra
-  // TODO Paso 4: solo rol PM puede arrastrar fechas.
   const modo = zonaEnPunto(ev);
   ev.currentTarget.setPointerCapture(ev.pointerId);
   arrastre.value = {
@@ -82,7 +86,7 @@ function onPointerDown(ev) {
 
 function onPointerMove(ev) {
   if (!arrastre.value) {
-    zonaHover.value = indicesReales.value ? zonaEnPunto(ev) : null;
+    zonaHover.value = esPM.value && indicesReales.value ? zonaEnPunto(ev) : null;
     return;
   }
 
@@ -135,6 +139,7 @@ function onPointerLeave() {
 }
 
 const cursorActual = computed(() => {
+  if (!esPM.value) return 'default'; // RESPONSABLE: nunca cursor de mover/estirar
   if (arrastre.value) return arrastre.value.modo === 'mover' ? 'grabbing' : 'ew-resize';
   if (!indicesReales.value) return 'default';
   if (zonaHover.value === 'mover') return 'grab';
@@ -180,7 +185,7 @@ const segmentos = computed(() => {
       v-if="seg.tipo === 'barra'"
       :colspan="seg.colspan"
       class="barra"
-      :class="{ arrastrable: indicesReales }"
+      :class="{ arrastrable: esPM && indicesReales }"
       :style="{ backgroundColor: color, cursor: cursorActual }"
       :title="`${tarea.titulo}: ${tarea.inicio} → ${tarea.fin}`"
       @pointerdown="onPointerDown"

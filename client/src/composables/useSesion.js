@@ -1,0 +1,40 @@
+import { ref } from 'vue';
+
+// Estado de sesión global simple: un ref a nivel de módulo. Como los módulos
+// ES son singletons, cualquier componente que importe useSesion() comparte
+// esta MISMA referencia reactiva — es el equivalente casero a un store, sin
+// agregar Pinia/Vuex para algo tan chico.
+const CLAVE_STORAGE = 'sesionUsuario';
+
+function leerSesionGuardada() {
+  const guardado = localStorage.getItem(CLAVE_STORAGE);
+  if (!guardado) return null;
+  try {
+    return JSON.parse(guardado);
+  } catch {
+    return null;
+  }
+}
+
+// "Recordar sesión... al reabrir" pide que sobreviva a cerrar el navegador,
+// por eso localStorage (no sessionStorage, que se borra al cerrar la pestaña).
+const usuario = ref(leerSesionGuardada());
+
+export function useSesion() {
+  function iniciarSesion(responsable) {
+    usuario.value = {
+      id: responsable.id,
+      nombre: responsable.nombre,
+      correo: responsable.correo,
+      rol: responsable.rol,
+    };
+    localStorage.setItem(CLAVE_STORAGE, JSON.stringify(usuario.value));
+  }
+
+  function cerrarSesion() {
+    usuario.value = null;
+    localStorage.removeItem(CLAVE_STORAGE);
+  }
+
+  return { usuario, iniciarSesion, cerrarSesion };
+}

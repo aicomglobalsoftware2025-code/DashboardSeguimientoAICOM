@@ -3,9 +3,11 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import FormularioProyecto from '../components/FormularioProyecto.vue';
 import { api } from '../api.js';
+import { usePermisos } from '../composables/usePermisos.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
+const { esPM } = usePermisos();
 
 const sistema = ref(null);
 const proyectos = ref([]);
@@ -62,7 +64,7 @@ async function borrarProyecto(proyecto) {
         <button class="primario" @click="router.push({ name: 'sistema-cronograma', params: { id: sistema.id } })">
           Ver cronograma del sistema
         </button>
-        <button class="primario" @click="formularioRef.abrir()">+ Nuevo proyecto</button>
+        <button v-if="esPM" class="primario" @click="formularioRef.abrir()">+ Nuevo proyecto</button>
       </div>
     </div>
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { identidad, soloPM } from '../middleware/identidad.js';
 
 export const tareasRouter = Router();
 
@@ -8,7 +9,10 @@ function idEstadoPendiente() {
   return fila?.id ?? null;
 }
 
-tareasRouter.post('/', (req, res) => {
+// Abierto a cualquier usuario logueado: crear una tarea (con sus fechas
+// iniciales) no es "editar fechas" en el sentido restringido a PM — eso
+// aplica solo a REPROGRAMAR una tarea ya existente (ver el PUT abajo).
+tareasRouter.post('/', identidad, (req, res) => {
   let {
     proyecto_id, sistema_id, tarea_padre_id = null,
     titulo, responsable_id = null, estado_id = null,
@@ -47,13 +51,25 @@ tareasRouter.post('/', (req, res) => {
   }
 });
 
-tareasRouter.put('/:id', (req, res) => {
+tareasRouter.put('/:id', identidad, (req, res) => {
   const existente = db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Tarea no encontrada' });
 
   const {
     titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden,
   } = req.body;
+
+  // Punto fino (Paso 4): esta misma ruta sirve para varias cosas con
+  // permisos distintos. Abierto a cualquier logueado: estado_id (y
+  // prioridad/jira_key/orden, sin restricción explícita). Solo PM: título,
+  // responsable_id y fechas (incluye el arrastre de barras, que también usa
+  // este PUT). Se distingue por qué campos TRAE el body, no por su valor
+  // merge-eado con lo existente.
+  const CAMPOS_SOLO_PM = ['titulo', 'responsable_id', 'inicio', 'fin'];
+  const cambiaCampoDePM = CAMPOS_SOLO_PM.some((campo) => req.body[campo] !== undefined);
+  if (cambiaCampoDePM && req.usuario.rol !== 'PM') {
+    return res.status(403).json({ error: 'No tienes permiso para cambiar título, responsable o fechas de esta tarea (requiere rol PM).' });
+  }
 
   // No se permite mover una tarea de proyecto/sistema desde aquí: si hace
   // falta, se borra y se crea de nuevo. Evita romper la regla de herencia
@@ -80,8 +96,9 @@ tareasRouter.put('/:id', (req, res) => {
   }
 });
 
-// Borra la tarea y (por ON DELETE CASCADE) sus subtareas y avances.
-tareasRouter.delete('/:id', (req, res) => {
+// Borra la tarea y (por ON DELETE CASCADE) sus subtareas y avances. Ahora
+// solo PM (antes estaba abierto a todos).
+tareasRouter.delete('/:id', identidad, soloPM, (req, res) => {
   db.prepare('DELETE FROM tarea WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
