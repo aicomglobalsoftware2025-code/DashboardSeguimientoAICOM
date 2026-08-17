@@ -59,30 +59,31 @@ proyectosRouter.get('/:id', (req, res) => {
 });
 
 proyectosRouter.post('/', (req, res) => {
-  const { nombre, inicio = null, fin = null, orden = 0 } = req.body;
+  const { nombre, inicio = null, fin = null, responsable_id = null, orden = 0 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
 
   try {
-    const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, orden) VALUES (?, ?, ?, ?)').run(nombre, inicio, fin, orden);
+    const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, responsable_id, orden) VALUES (?, ?, ?, ?, ?)').run(nombre, inicio, fin, responsable_id, orden);
     res.status(201).json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (e.message.includes('UNIQUE constraint failed')) {
       return res.status(400).json({ error: `Ya existe un proyecto llamado "${nombre}".` });
     }
-    res.status(400).json({ error: e.message });
+    res.status(400).json({ error: 'responsable_id inválido, o nombre repetido.' });
   }
 });
 
 proyectosRouter.put('/:id', (req, res) => {
-  const { nombre, inicio, fin, orden } = req.body;
+  const { nombre, inicio, fin, responsable_id, orden } = req.body;
   const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
   try {
-    db.prepare('UPDATE proyecto SET nombre = ?, inicio = ?, fin = ?, orden = ? WHERE id = ?').run(
+    db.prepare('UPDATE proyecto SET nombre = ?, inicio = ?, fin = ?, responsable_id = ?, orden = ? WHERE id = ?').run(
       nombre ?? existente.nombre,
       inicio === undefined ? existente.inicio : inicio,
       fin === undefined ? existente.fin : fin,
+      responsable_id === undefined ? existente.responsable_id : responsable_id,
       orden ?? existente.orden,
       req.params.id
     );
@@ -91,7 +92,7 @@ proyectosRouter.put('/:id', (req, res) => {
     if (e.message.includes('UNIQUE constraint failed')) {
       return res.status(400).json({ error: `Ya existe un proyecto llamado "${nombre}".` });
     }
-    res.status(400).json({ error: e.message });
+    res.status(400).json({ error: 'responsable_id inválido, o nombre repetido.' });
   }
 });
 

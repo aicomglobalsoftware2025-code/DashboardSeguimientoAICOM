@@ -29,6 +29,7 @@ async function peticion(ruta, opciones = {}) {
 export const api = {
   sistemas: {
     listar: () => peticion('/sistemas'),
+    cronograma: (id) => peticion(`/sistemas/${id}/tareas`),
   },
 
   proyectos: {

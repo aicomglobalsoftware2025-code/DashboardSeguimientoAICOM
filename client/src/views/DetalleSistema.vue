@@ -41,8 +41,10 @@ const mostrarModalNuevo = ref(false);
 const nombreNuevoProyecto = ref('');
 const inicioNuevoProyecto = ref('');
 const finNuevoProyecto = ref('');
+const responsableNuevoProyecto = ref('');
 const sistemasCatalogo = ref([]);
 const sistemasMarcados = ref([]); // ids de sistema marcados en el multi-select
+const responsablesCatalogo = ref([]);
 
 async function abrirModalNuevo() {
   try {
@@ -50,7 +52,11 @@ async function abrirModalNuevo() {
     // Por defecto: hoy -> fin de este mes. El usuario puede cambiarlas.
     inicioNuevoProyecto.value = hoyISO();
     finNuevoProyecto.value = finDeMesActualISO();
-    sistemasCatalogo.value = await api.sistemas.listar();
+    responsableNuevoProyecto.value = '';
+    [sistemasCatalogo.value, responsablesCatalogo.value] = await Promise.all([
+      api.sistemas.listar(),
+      api.responsables.listar(),
+    ]);
     // El sistema actual ya viene pre-marcado: es donde estás parado.
     sistemasMarcados.value = [Number(props.id)];
     mostrarModalNuevo.value = true;
@@ -68,6 +74,7 @@ async function crearProyecto() {
       nombre,
       inicio: inicioNuevoProyecto.value || null,
       fin: finNuevoProyecto.value || null,
+      responsable_id: responsableNuevoProyecto.value || null,
     });
     // El endpoint de creación solo guarda el nombre; los vínculos a sistema se
     // hacen con llamadas separadas al endpoint ya existente de vincular.
@@ -98,7 +105,12 @@ async function borrarProyecto(proyecto) {
     <button class="volver" @click="router.push({ name: 'lista-sistemas' })">← Sistemas</button>
     <div class="barra">
       <h2>{{ sistema.nombre }}</h2>
-      <button class="primario" @click="abrirModalNuevo">+ Nuevo proyecto</button>
+      <div class="acciones-barra">
+        <button class="primario" @click="router.push({ name: 'sistema-cronograma', params: { id: sistema.id } })">
+          Ver cronograma del sistema
+        </button>
+        <button class="primario" @click="abrirModalNuevo">+ Nuevo proyecto</button>
+      </div>
     </div>
 
     <p v-if="cargando">Cargando...</p>
@@ -121,6 +133,15 @@ async function borrarProyecto(proyecto) {
         <p class="fila-fechas">
           <label>Inicio<br /><input type="date" v-model="inicioNuevoProyecto" /></label>
           <label>Fin<br /><input type="date" v-model="finNuevoProyecto" /></label>
+        </p>
+        <p>
+          <label>
+            Responsable del proyecto<br />
+            <select v-model="responsableNuevoProyecto">
+              <option value="">Sin asignar</option>
+              <option v-for="r in responsablesCatalogo" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+            </select>
+          </label>
         </p>
         <p>
           Sistemas<br />
@@ -149,6 +170,12 @@ async function borrarProyecto(proyecto) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.acciones-barra {
+  display: flex;
+  gap: 0.5rem;
 }
 .lista-proyectos {
   list-style: none;

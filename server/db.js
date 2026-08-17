@@ -23,11 +23,12 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS proyecto (
-    id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    nombre TEXT NOT NULL UNIQUE,
-    inicio TEXT,
-    fin    TEXT,
-    orden  INTEGER NOT NULL DEFAULT 0
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre         TEXT NOT NULL UNIQUE,
+    inicio         TEXT,
+    fin            TEXT,
+    responsable_id INTEGER REFERENCES responsable(id),
+    orden          INTEGER NOT NULL DEFAULT 0
   );
 
   -- Tabla puente N:M entre proyecto y sistema.
@@ -108,3 +109,4 @@ db.exec(`
 const columnasProyecto = db.prepare('PRAGMA table_info(proyecto)').all().map((c) => c.name);
 if (!columnasProyecto.includes('inicio')) db.exec('ALTER TABLE proyecto ADD COLUMN inicio TEXT');
 if (!columnasProyecto.includes('fin')) db.exec('ALTER TABLE proyecto ADD COLUMN fin TEXT');
+if (!columnasProyecto.includes('responsable_id')) db.exec('ALTER TABLE proyecto ADD COLUMN responsable_id INTEGER REFERENCES responsable(id)');

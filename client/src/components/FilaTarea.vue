@@ -11,6 +11,7 @@ const props = defineProps({
   dias: { type: Array, required: true },
   estados: { type: Array, required: true },
   responsables: { type: Array, required: true },
+  hoyIndice: { type: Number, default: -1 },
 });
 
 // Plegado: colapsado por defecto, cada tarea recuerda su propio estado.
@@ -64,7 +65,7 @@ function onCambiarResponsable(tarea, ev) {
     </td>
     <td class="col-fecha sticky sticky-3">{{ formatoCorto(tarea.inicio) }}</td>
     <td class="col-fecha sticky sticky-4">{{ formatoCorto(tarea.fin) }}</td>
-    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" />
+    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" :hoy-indice="hoyIndice" />
   </tr>
 
   <template v-if="expandido">
@@ -89,7 +90,7 @@ function onCambiarResponsable(tarea, ev) {
       </td>
       <td class="col-fecha sticky sticky-3">{{ formatoCorto(sub.inicio) }}</td>
       <td class="col-fecha sticky sticky-4">{{ formatoCorto(sub.fin) }}</td>
-      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" />
+      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" :hoy-indice="hoyIndice" />
     </tr>
   </template>
 </template>
@@ -110,34 +111,39 @@ function onCambiarResponsable(tarea, ev) {
 
 .col-tarea {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
-  vertical-align: top;
+  min-width: 0;
+  overflow: hidden;
 }
 .bloque-titulo {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.4rem;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 .con-sangria {
   padding-left: 1.25rem;
 }
-/* Título SIEMPRE completo: nunca se corta ni se pone en una sola línea.
-   white-space:normal + word-break permiten el salto de línea; al no haber
-   overflow:hidden en esta cadena de contenedores, la fila crece de alto
-   sola con el contenido (comportamiento normal de una tabla HTML). */
+/* Título en UNA sola línea: con white-space:nowrap es imposible partir una
+   palabra a la mitad. flex:1 + min-width:0 son los que hacen que el
+   ellipsis funcione de verdad dentro del flex row (sin flex:1 la caja se
+   angosta a su contenido mínimo en vez de usar el espacio disponible, y
+   ahí sí se ve obligada a recortar/partir texto de forma rara). Si no cabe,
+   se recorta con "…" — el texto completo queda en el atributo :title. */
 .titulo {
-  white-space: normal;
-  overflow: visible;
-  word-break: break-word;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .col-fecha {
   text-align: center;
   font-size: 0.78rem;
-  vertical-align: top;
-  padding-top: 0.4rem;
 }
 .boton-plegar, .boton-plegar-hueco {
   flex-shrink: 0;

@@ -1,0 +1,404 @@
+<script setup>
+import { ref, computed, nextTick } from 'vue';
+import ModalDialogo from './ModalDialogo.vue';
+import FilaTarea from './FilaTarea.vue';
+import { api } from '../api.js';
+import { calcularRangoExtendido, generarColumnasTiempo, hoyISO, finDeMesActualISO, inicioDeMesActualISO, ventanaHoy } from '../fechas.js';
+
+// Grid de Seguimiento reutilizable: lo usan tanto DetalleProyecto.vue (grupos
+// = sistemas de UN proyecto) como SistemaCronograma.vue (grupos = proyectos
+// de UN sistema). Cada grupo trae proyectoId/sistemaId ya resueltos por el
+// padre, así este componente no necesita saber qué representa "grupo".
+const props = defineProps({
+  grupos: { type: Array, required: true }, // [{ id, nombre, tareas, proyectoId, sistemaId }]
+  estados: { type: Array, required: true },
+  responsables: { type: Array, required: true },
+  basesRango: { type: Array, default: () => [] }, // [{inicio, fin}] para el modo "rango total"
+  siempreAgrupar: { type: Boolean, default: false },
+  etiquetaRangoTotal: { type: String, default: 'Rango del proyecto' },
+});
+
+const emit = defineEmits(['cambio']);
+
+const modoAgrupado = computed(() => props.siempreAgrupar || props.grupos.length > 1);
+const tareasSimples = computed(() => props.grupos[0]?.tareas ?? []);
+
+const todasLasTareas = computed(() =>
+  props.grupos.flatMap((g) => g.tareas.flatMap((t) => [t, ...t.subtareas]))
+);
+
+// Rango de eje a mostrar. '2semanas'/'mes' son ventana FIJA (las tareas que
+// se salen se recortan en el grid, ver CeldaBarra.vue); solo el modo "total"
+// se EXTIENDE para no esconder ninguna tarea. Ver client/src/fechas.js.
+const rangoSeleccionado = ref('2semanas');
+
+const rango = computed(() => {
+  if (rangoSeleccionado.value === '2semanas') return ventanaHoy(14, 14);
+  if (rangoSeleccionado.value === 'mes') return { inicio: inicioDeMesActualISO(), fin: finDeMesActualISO() };
+  return calcularRangoExtendido(props.basesRango, todasLasTareas.value);
+});
+
+const columnas = computed(() => {
+  if (!rango.value) return { dias: [], meses: [] };
+  return generarColumnasTiempo(rango.value.inicio, rango.value.fin);
+});
+
+const indiceHoy = computed(() => columnas.value.dias.findIndex((d) => d.fecha === hoyISO()));
+const estadosOrdenados = computed(() => [...props.estados].sort((a, b) => a.orden - b.orden));
+
+function idEstadoPendiente() {
+  return props.estados.find((e) => e.nombre === 'Pendiente')?.id ?? '';
+}
+
+// --- Modal de tarea/subtarea ---
+const mostrarModalTarea = ref(false);
+const tareaEnEdicion = ref(null);
+const contexto = ref({ proyectoId: null, sistemaId: null, tareaPadreId: null });
+const formTarea = ref({ titulo: '', responsable_id: '', estado_id: '', inicio: '', fin: '', prioridad: '' });
+const inputTituloRef = ref(null);
+
+function tituloModal() {
+  if (tareaEnEdicion.value) return 'Editar tarea';
+  return contexto.value.tareaPadreId ? 'Nueva subtarea' : 'Nueva tarea';
+}
+
+function abrirNuevaTarea(grupo) {
+  tareaEnEdicion.value = null;
+  contexto.value = { proyectoId: grupo.proyectoId, sistemaId: grupo.sistemaId, tareaPadreId: null };
+  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '' };
+  mostrarModalTarea.value = true;
+}
+
+function abrirNuevaSubtarea(tareaPadre) {
+  tareaEnEdicion.value = null;
+  contexto.value = { proyectoId: tareaPadre.proyecto_id, sistemaId: tareaPadre.sistema_id, tareaPadreId: tareaPadre.id };
+  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '' };
+  mostrarModalTarea.value = true;
+}
+
+// Responsable/Estado NO se piden aquí: se editan con un clic en su chip,
+// directo en la fila del grid (edición ágil).
+function abrirEditarTarea(tarea) {
+  tareaEnEdicion.value = tarea;
+  contexto.value = { proyectoId: tarea.proyecto_id, sistemaId: tarea.sistema_id, tareaPadreId: tarea.tarea_padre_id };
+  formTarea.value = {
+    titulo: tarea.titulo,
+    inicio: tarea.inicio ?? '',
+    fin: tarea.fin ?? '',
+    prioridad: tarea.prioridad ?? '',
+  };
+  mostrarModalTarea.value = true;
+}
+
+async function guardarTarea() {
+  const titulo = formTarea.value.titulo.trim();
+  if (!titulo) return;
+
+  const datos = {
+    titulo,
+    inicio: formTarea.value.inicio || null,
+    fin: formTarea.value.fin || null,
+    prioridad: formTarea.value.prioridad === '' ? null : Number(formTarea.value.prioridad),
+  };
+
+  try {
+    if (tareaEnEdicion.value) {
+      await api.tareas.actualizar(tareaEnEdicion.value.id, datos);
+      mostrarModalTarea.value = false;
+    } else {
+      await api.tareas.crear({
+        ...datos,
+        responsable_id: formTarea.value.responsable_id || null,
+        estado_id: formTarea.value.estado_id || idEstadoPendiente(),
+        proyecto_id: contexto.value.proyectoId,
+        sistema_id: contexto.value.sistemaId,
+        tarea_padre_id: contexto.value.tareaPadreId,
+      });
+      // Creación en cadena: mismo responsable/estado/fechas, solo cambia el
+      // título. El modal se queda abierto si el usuario quiere seguir.
+      if (confirm('Tarea creada. ¿Crear otra con el mismo responsable y fechas?')) {
+        formTarea.value = { ...formTarea.value, titulo: '' };
+        await nextTick();
+        inputTituloRef.value?.focus();
+      } else {
+        mostrarModalTarea.value = false;
+      }
+    }
+    emit('cambio');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function borrarTarea(tarea) {
+  const aviso = tarea.subtareas?.length
+    ? `¿Borrar "${tarea.titulo}" y sus ${tarea.subtareas.length} subtarea(s)?`
+    : `¿Borrar "${tarea.titulo}"?`;
+  if (!confirm(aviso)) return;
+  try {
+    await api.tareas.borrar(tarea.id);
+    emit('cambio');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function cambiarEstadoInline(tarea, estadoId) {
+  try {
+    await api.tareas.actualizar(tarea.id, { estado_id: estadoId });
+    emit('cambio');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function cambiarResponsableInline(tarea, responsableId) {
+  try {
+    await api.tareas.actualizar(tarea.id, { responsable_id: responsableId });
+    emit('cambio');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+</script>
+
+<template>
+  <div class="barra-controles">
+    <div class="leyenda">
+      <span v-for="e in estadosOrdenados" :key="e.id" class="chip-leyenda" :style="{ backgroundColor: e.color }">{{ e.nombre }}</span>
+    </div>
+    <label class="selector-rango">
+      Rango
+      <select v-model="rangoSeleccionado">
+        <option value="2semanas">±2 semanas (hoy)</option>
+        <option value="mes">Este mes</option>
+        <option value="total">{{ etiquetaRangoTotal }}</option>
+      </select>
+    </label>
+  </div>
+
+  <p v-if="!rango" class="vacio">
+    Sin fechas para calcular "{{ etiquetaRangoTotal }}". Prueba otro rango, o ponle fechas a una tarea.
+  </p>
+
+  <div v-else class="contenedor-grid">
+    <table class="grid">
+      <colgroup>
+        <col style="width: 360px" />
+        <col style="width: 90px" />
+        <col style="width: 70px" />
+        <col style="width: 70px" />
+        <col v-for="dia in columnas.dias" :key="dia.fecha" style="width: 30px" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="sticky sticky-1 esquina" rowspan="2">Tarea</th>
+          <th class="sticky sticky-2 esquina" rowspan="2">Asignado</th>
+          <th class="sticky sticky-3 esquina" rowspan="2">Inicio</th>
+          <th class="sticky sticky-4 esquina" rowspan="2">Fin</th>
+          <th v-for="mes in columnas.meses" :key="mes.mesKey" :colspan="mes.colspan" class="celda-mes">{{ mes.label }}</th>
+        </tr>
+        <tr>
+          <th v-for="dia in columnas.dias" :key="dia.fecha" class="celda-dia" :class="{ 'columna-hoy': dia.fecha === hoyISO() }">{{ dia.diaMes }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template v-if="modoAgrupado">
+          <template v-for="grupo in grupos" :key="grupo.id">
+            <tr class="fila-grupo">
+              <td class="titulo-grupo sticky sticky-1" colspan="4">
+                {{ grupo.nombre }}
+                <button @click="abrirNuevaTarea(grupo)">+ agregar</button>
+              </td>
+              <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
+            </tr>
+            <FilaTarea
+              v-for="t in grupo.tareas"
+              :key="t.id"
+              :tarea="t"
+              :dias="columnas.dias"
+              :estados="estados"
+              :responsables="responsables"
+              :hoy-indice="indiceHoy"
+              @editar="abrirEditarTarea"
+              @borrar="borrarTarea"
+              @nueva-subtarea="abrirNuevaSubtarea"
+              @cambiar-estado="cambiarEstadoInline"
+              @cambiar-responsable="cambiarResponsableInline"
+            />
+            <tr v-if="grupo.tareas.length === 0">
+              <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+            </tr>
+          </template>
+        </template>
+
+        <template v-else>
+          <tr class="fila-grupo">
+            <td class="titulo-grupo sticky sticky-1" colspan="4">
+              <button v-if="grupos[0]" @click="abrirNuevaTarea(grupos[0])">+ agregar tarea</button>
+            </td>
+            <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
+          </tr>
+          <FilaTarea
+            v-for="t in tareasSimples"
+            :key="t.id"
+            :tarea="t"
+            :dias="columnas.dias"
+            :estados="estados"
+            :responsables="responsables"
+            :hoy-indice="indiceHoy"
+            @editar="abrirEditarTarea"
+            @borrar="borrarTarea"
+            @nueva-subtarea="abrirNuevaSubtarea"
+            @cambiar-estado="cambiarEstadoInline"
+            @cambiar-responsable="cambiarResponsableInline"
+          />
+          <tr v-if="tareasSimples.length === 0">
+            <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+
+  <ModalDialogo v-if="mostrarModalTarea" :titulo="tituloModal()" @cerrar="mostrarModalTarea = false">
+    <form @submit.prevent="guardarTarea">
+      <p>
+        <label>Título<br /><input ref="inputTituloRef" v-model="formTarea.titulo" required autofocus /></label>
+      </p>
+      <template v-if="!tareaEnEdicion">
+        <p>
+          <label>
+            Responsable<br />
+            <select v-model="formTarea.responsable_id">
+              <option value="">Sin asignar</option>
+              <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+            </select>
+          </label>
+        </p>
+        <p>
+          <label>
+            Estado<br />
+            <select v-model="formTarea.estado_id">
+              <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
+            </select>
+          </label>
+        </p>
+      </template>
+      <p class="fila-fechas">
+        <label>Inicio<br /><input type="date" v-model="formTarea.inicio" /></label>
+        <label>Fin<br /><input type="date" v-model="formTarea.fin" /></label>
+      </p>
+      <p>
+        <label>Prioridad<br /><input type="number" v-model="formTarea.prioridad" /></label>
+      </p>
+      <div class="acciones-formulario">
+        <button type="button" @click="mostrarModalTarea = false">Cancelar</button>
+        <button type="submit" class="primario">Guardar</button>
+      </div>
+    </form>
+  </ModalDialogo>
+</template>
+
+<style scoped>
+.barra-controles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+.leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.selector-rango {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.chip-leyenda {
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+}
+.vacio {
+  opacity: 0.75;
+}
+
+.contenedor-grid {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+table.grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 0.85rem;
+}
+table.grid th, table.grid td {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 0.25rem 0.4rem;
+}
+.sticky {
+  position: sticky;
+  background: var(--bg);
+  z-index: 2;
+}
+.sticky-1 { left: 0; }
+.sticky-2 { left: 360px; }
+.sticky-3 { left: 450px; }
+.sticky-4 { left: 520px; }
+th.sticky.esquina {
+  background: var(--bg-suave);
+  z-index: 3;
+}
+.celda-mes, .celda-dia {
+  text-align: center;
+  background: var(--bg-suave);
+  font-weight: 600;
+}
+.celda-dia {
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+.celda-dia.columna-hoy {
+  background: var(--accent);
+  color: white;
+  font-weight: 700;
+}
+.fila-grupo .titulo-grupo {
+  background: var(--bg-suave);
+  font-weight: 700;
+  z-index: 2;
+}
+.fila-grupo .titulo-grupo button {
+  margin-left: 0.75rem;
+  font-weight: 400;
+}
+.relleno-grupo {
+  background: var(--bg-suave);
+}
+.vacio-fila {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
+.fila-fechas {
+  display: flex;
+  gap: 1rem;
+}
+.acciones-formulario {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+</style>

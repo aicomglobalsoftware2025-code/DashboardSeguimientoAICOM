@@ -47,6 +47,26 @@ export function finDeMesActualISO() {
   return `${ultimoDia.getFullYear()}-${m}-${dia}`;
 }
 
+export function inicioDeMesActualISO() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-01`;
+}
+
+// Ventana móvil por defecto de la Vista de Seguimiento: hoy -14 / hoy +14
+// días de calendario (sin redondear a semana completa). generarColumnasTiempo
+// ya filtra a L-V aunque el rango no empiece en lunes.
+export function ventanaHoy(diasHaciaAtras = 14, diasHaciaAdelante = 14) {
+  const hoy = new Date();
+  const inicio = new Date(hoy);
+  inicio.setDate(inicio.getDate() - diasHaciaAtras);
+  const fin = new Date(hoy);
+  fin.setDate(fin.getDate() + diasHaciaAdelante);
+
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { inicio: iso(inicio), fin: iso(fin) };
+}
+
 function sumarDias(date, n) {
   const copia = new Date(date);
   copia.setUTCDate(copia.getUTCDate() + n);
@@ -156,4 +176,30 @@ export function indiceColumna(dias, iso, modo) {
   }
   const isoAjustado = formatear(d);
   return dias.findIndex((dia) => dia.fecha === isoAjustado);
+}
+
+/**
+ * Posición de la barra de una tarea dentro de la ventana visible (`dias`),
+ * RECORTANDO a los bordes si la tarea se sale — nunca la esconde. Compara
+ * las fechas como strings ISO ('YYYY-MM-DD' ordena igual que cronológico,
+ * no hace falta parsear a Date para esto).
+ * Devuelve { inicio, largo } o null si la tarea no tiene fechas o cae
+ * completamente fuera de la ventana (nada que recortar, en ese caso sí no
+ * hay barra que dibujar).
+ */
+export function rangoVisibleBarra(dias, tarea) {
+  if (!tarea.inicio || !tarea.fin || dias.length === 0) return null;
+
+  const primerDia = dias[0].fecha;
+  const ultimoDia = dias[dias.length - 1].fecha;
+
+  const inicioRecortado = tarea.inicio < primerDia ? primerDia : tarea.inicio;
+  const finRecortado = tarea.fin > ultimoDia ? ultimoDia : tarea.fin;
+  if (inicioRecortado > finRecortado) return null; // totalmente fuera de la ventana
+
+  const inicioIdx = indiceColumna(dias, inicioRecortado, 'inicio');
+  const finIdx = indiceColumna(dias, finRecortado, 'fin');
+  if (inicioIdx === -1 || finIdx === -1 || finIdx < inicioIdx) return null;
+
+  return { inicio: inicioIdx, largo: finIdx - inicioIdx + 1 };
 }
