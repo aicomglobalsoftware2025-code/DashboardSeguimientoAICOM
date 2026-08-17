@@ -63,6 +63,11 @@ export const api = {
     crear: (datos) => peticion('/tareas', { method: 'POST', body: JSON.stringify(datos) }),
     actualizar: (id, datos) => peticion(`/tareas/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
+    jiraKeysUsados: () => peticion('/tareas/jira-keys'),
+  },
+
+  jira: {
+    issues: (correo, espacio) => peticion(`/jira/issues?correo=${encodeURIComponent(correo)}&espacio=${encodeURIComponent(espacio)}`),
   },
 
   estados: {

@@ -1,3 +1,4 @@
 node_modules/
 server/data/*.sqlite
 .claude/settings.local.json
+.env

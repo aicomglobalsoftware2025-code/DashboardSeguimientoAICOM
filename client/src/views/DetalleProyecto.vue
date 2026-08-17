@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import ModalDialogo from '../components/ModalDialogo.vue';
 import GridSeguimiento from '../components/GridSeguimiento.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
+import ModalImportarJira from '../components/ModalImportarJira.vue';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -52,6 +53,14 @@ const basesRango = computed(() => (proyecto.value ? [{ inicio: proyecto.value.in
 const responsableDelProyecto = computed(() =>
   responsables.value.find((r) => r.id === proyecto.value?.responsable_id)
 );
+
+// Los sistemas vinculados a este proyecto salen de los mismos grupos que ya
+// usa el grid — cada grupo ES un sistema vinculado (tabla proyecto_sistema).
+const sistemasDelProyecto = computed(() =>
+  proyecto.value ? proyecto.value.tareasPorSistema.map((g) => g.sistema) : []
+);
+
+const modalImportarJira = ref(null);
 
 // --- Editar proyecto (nombre + fechas base del eje + responsable) ---
 const mostrarModalProyecto = ref(false);
@@ -103,6 +112,7 @@ async function guardarProyecto() {
           {{ proyecto.inicio ?? '—' }} → {{ proyecto.fin ?? '—' }}
         </span>
         <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
+        <button @click="modalImportarJira.abrir()">⬇ Importar de Jira</button>
         <button v-if="esPM" @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
@@ -157,6 +167,14 @@ async function guardarProyecto() {
         </div>
       </form>
     </ModalDialogo>
+
+    <ModalImportarJira
+      ref="modalImportarJira"
+      :proyecto-id="proyecto.id"
+      :sistemas="sistemasDelProyecto"
+      :responsables="responsables"
+      @importado="cargar"
+    />
   </section>
 
   <p v-else-if="error" class="error">{{ error }}</p>

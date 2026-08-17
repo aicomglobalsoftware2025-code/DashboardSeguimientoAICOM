@@ -9,6 +9,13 @@ function idEstadoPendiente() {
   return fila?.id ?? null;
 }
 
+// Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
+// antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
+tareasRouter.get('/jira-keys', (req, res) => {
+  const filas = db.prepare('SELECT jira_key FROM tarea WHERE jira_key IS NOT NULL').all();
+  res.json(filas.map((f) => f.jira_key));
+});
+
 // Abierto a cualquier usuario logueado: crear una tarea (con sus fechas
 // iniciales) no es "editar fechas" en el sentido restringido a PM — eso
 // aplica solo a REPROGRAMAR una tarea ya existente (ver el PUT abajo).
@@ -45,8 +52,11 @@ tareasRouter.post('/', identidad, (req, res) => {
 
     res.status(201).json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
-    // Puede caer aquí por dos motivos: (proyecto_id, sistema_id) no vinculado
-    // en proyecto_sistema, o responsable_id/estado_id inexistentes.
+    if (e.message.includes('tarea.jira_key')) {
+      return res.status(400).json({ error: `Ya existe una tarea con la clave de Jira "${jira_key}".` });
+    }
+    // Puede caer aquí por otros dos motivos: (proyecto_id, sistema_id) no
+    // vinculado en proyecto_sistema, o responsable_id/estado_id inexistentes.
     res.status(400).json({ error: 'Datos inválidos: revisa que el sistema esté vinculado al proyecto y que responsable/estado existan.' });
   }
 });

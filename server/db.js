@@ -102,6 +102,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
   CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
   CREATE INDEX IF NOT EXISTS idx_avance_tarea ON avance(tarea_id);
+
+  -- Índice único PARCIAL (Fase 1 - parte 2): evita importar el mismo issue de
+  -- Jira dos veces. "WHERE jira_key IS NOT NULL" excluye a las tareas
+  -- manuales (jira_key null) de la restricción — un CREATE INDEX no
+  -- reconstruye la tabla, así que no hace falta migración especial.
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_tarea_jira_key ON tarea(jira_key) WHERE jira_key IS NOT NULL;
 `);
 
 // Migración ligera para bases de datos creadas antes de que 'proyecto'
