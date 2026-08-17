@@ -85,6 +85,7 @@ db.exec(`
     tarea_id  INTEGER NOT NULL REFERENCES tarea(id) ON DELETE CASCADE,
     fecha     TEXT NOT NULL DEFAULT (date('now')),
     texto     TEXT NOT NULL,
+    tipo      TEXT NOT NULL DEFAULT 'Avance' CHECK (tipo IN ('Avance', 'Bloqueo', 'Riesgo', 'Nota')),
     autor_id  INTEGER NOT NULL REFERENCES responsable(id),
     creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -121,3 +122,10 @@ if (!columnasProyecto.includes('responsable_id')) db.exec('ALTER TABLE proyecto 
 // tablas ya existentes. Los 3 valores válidos se validan en el código de
 // las rutas (ver ESTADOS_PROYECTO_VALIDOS en routes/proyectos.js).
 if (!columnasProyecto.includes('estado')) db.exec("ALTER TABLE proyecto ADD COLUMN estado TEXT NOT NULL DEFAULT 'Activo'");
+
+// Misma lógica para 'avance.tipo': las filas existentes quedan en 'Avance'
+// (el DEFAULT de ALTER TABLE se aplica a todas las filas ya presentes, no
+// solo a las nuevas). Sin CHECK aquí por la misma razón de arriba; los 4
+// valores válidos se validan en las rutas (ver TIPOS_AVANCE_VALIDOS).
+const columnasAvance = db.prepare('PRAGMA table_info(avance)').all().map((c) => c.name);
+if (!columnasAvance.includes('tipo')) db.exec("ALTER TABLE avance ADD COLUMN tipo TEXT NOT NULL DEFAULT 'Avance'");

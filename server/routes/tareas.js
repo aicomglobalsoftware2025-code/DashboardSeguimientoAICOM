@@ -9,6 +9,9 @@ function idEstadoPendiente() {
   return fila?.id ?? null;
 }
 
+// Lista fija en código (no catálogo editable), a propósito.
+const TIPOS_AVANCE_VALIDOS = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
+
 // Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
 // antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
 tareasRouter.get('/jira-keys', (req, res) => {
@@ -40,10 +43,15 @@ tareasRouter.post('/:id/avances', identidad, (req, res) => {
   if (!texto) return res.status(400).json({ error: 'texto es obligatorio' });
   const fecha = req.body.fecha || new Date().toISOString().slice(0, 10);
 
+  const tipo = req.body.tipo || 'Avance';
+  if (!TIPOS_AVANCE_VALIDOS.includes(tipo)) {
+    return res.status(400).json({ error: `tipo debe ser uno de: ${TIPOS_AVANCE_VALIDOS.join(', ')}` });
+  }
+
   const info = db.prepare(`
-    INSERT INTO avance (tarea_id, fecha, texto, autor_id)
-    VALUES (?, ?, ?, ?)
-  `).run(req.params.id, fecha, texto, req.usuario.id);
+    INSERT INTO avance (tarea_id, fecha, texto, tipo, autor_id)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(req.params.id, fecha, texto, tipo, req.usuario.id);
 
   const creado = db.prepare(`
     SELECT a.*, r.nombre AS autor_nombre, r.color AS autor_color

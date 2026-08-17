@@ -10,6 +10,19 @@ import { usePermisos } from '../composables/usePermisos.js';
 const { usuario } = useSesion();
 const { esPM } = usePermisos();
 
+// Lista fija (no catálogo editable, a propósito): colores según lo pedido,
+// pensados para que Bloqueo/Riesgo resalten frente a Avance/Nota.
+const TIPOS_AVANCE = [
+  { valor: 'Avance', fondo: '#DBEAFE', texto: '#1E40AF' },
+  { valor: 'Bloqueo', fondo: '#DC2626', texto: '#FFFFFF' },
+  { valor: 'Riesgo', fondo: '#D97706', texto: '#FFFFFF' },
+  { valor: 'Nota', fondo: '#E5E7EB', texto: '#4B5563' },
+];
+function estiloTipo(tipo) {
+  const t = TIPOS_AVANCE.find((x) => x.valor === tipo) ?? TIPOS_AVANCE[0];
+  return { backgroundColor: t.fondo, color: t.texto };
+}
+
 const visible = ref(false);
 const tarea = ref(null);
 const avances = ref([]);
@@ -18,10 +31,12 @@ const error = ref(null);
 
 const nuevoTexto = ref('');
 const nuevaFecha = ref(hoyISO());
+const nuevoTipo = ref('Avance');
 
 const editandoId = ref(null);
 const textoEdicion = ref('');
 const fechaEdicion = ref('');
+const tipoEdicion = ref('Avance');
 
 async function cargar() {
   cargando.value = true;
@@ -39,6 +54,7 @@ function abrir(t) {
   tarea.value = t;
   nuevoTexto.value = '';
   nuevaFecha.value = hoyISO();
+  nuevoTipo.value = 'Avance';
   editandoId.value = null;
   error.value = null;
   visible.value = true;
@@ -59,8 +75,9 @@ async function agregar() {
   const texto = nuevoTexto.value.trim();
   if (!texto) return;
   try {
-    await api.avances.crear(tarea.value.id, { texto, fecha: nuevaFecha.value });
+    await api.avances.crear(tarea.value.id, { texto, fecha: nuevaFecha.value, tipo: nuevoTipo.value });
     nuevoTexto.value = '';
+    nuevoTipo.value = 'Avance';
     await cargar();
   } catch (e) {
     alert(e.message);
@@ -71,6 +88,7 @@ function comenzarEdicion(avance) {
   editandoId.value = avance.id;
   textoEdicion.value = avance.texto;
   fechaEdicion.value = avance.fecha;
+  tipoEdicion.value = avance.tipo;
 }
 
 function cancelarEdicion() {
@@ -81,7 +99,7 @@ async function guardarEdicion(avance) {
   const texto = textoEdicion.value.trim();
   if (!texto) return;
   try {
-    await api.avances.actualizar(avance.id, { texto, fecha: fechaEdicion.value });
+    await api.avances.actualizar(avance.id, { texto, fecha: fechaEdicion.value, tipo: tipoEdicion.value });
     editandoId.value = null;
     await cargar();
   } catch (e) {
@@ -112,6 +130,9 @@ async function borrar(avance) {
         <form class="form-nuevo" @submit.prevent="agregar">
           <textarea v-model="nuevoTexto" placeholder="Escribe un avance..." rows="2" required></textarea>
           <div class="fila-form">
+            <select v-model="nuevoTipo">
+              <option v-for="t in TIPOS_AVANCE" :key="t.valor" :value="t.valor">{{ t.valor }}</option>
+            </select>
             <input type="date" v-model="nuevaFecha" />
             <button type="submit" class="primario">Agregar</button>
           </div>
@@ -125,6 +146,7 @@ async function borrar(avance) {
           <li v-for="a in avances" :key="a.id" class="item-avance">
             <div class="cabecera-item">
               <span class="chip-autor" :style="{ backgroundColor: a.autor_color }">{{ a.autor_nombre }}</span>
+              <span class="chip-tipo" :style="estiloTipo(a.tipo)">{{ a.tipo }}</span>
               <span class="fecha-item">{{ a.fecha }}</span>
               <span v-if="puedeEditar(a) && editandoId !== a.id" class="acciones-item">
                 <button title="Editar" @click="comenzarEdicion(a)">✎</button>
@@ -135,6 +157,9 @@ async function borrar(avance) {
             <template v-if="editandoId === a.id">
               <textarea v-model="textoEdicion" rows="2"></textarea>
               <div class="fila-form">
+                <select v-model="tipoEdicion">
+                  <option v-for="t in TIPOS_AVANCE" :key="t.valor" :value="t.valor">{{ t.valor }}</option>
+                </select>
                 <input type="date" v-model="fechaEdicion" />
                 <button type="button" @click="cancelarEdicion">Cancelar</button>
                 <button type="button" class="primario" @click="guardarEdicion(a)">Guardar</button>
@@ -230,6 +255,12 @@ header h2 {
 }
 .chip-autor {
   color: white;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+}
+.chip-tipo {
   font-size: 0.72rem;
   font-weight: 600;
   padding: 0.1rem 0.5rem;
