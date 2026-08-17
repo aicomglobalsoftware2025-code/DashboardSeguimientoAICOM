@@ -17,6 +17,18 @@ proyectosRouter.get('/', (req, res) => {
     `).all(sistema_id);
   } else {
     proyectos = db.prepare('SELECT * FROM proyecto ORDER BY orden, nombre').all();
+
+    // Para la pantalla de Inicio (zonas Sistemas/Generales/Sin sistema) hace
+    // falta saber a CUÁLES sistemas está vinculado cada proyecto, no solo
+    // cuántos. Una sola consulta a proyecto_sistema + agrupar en JS evita
+    // hacer una query por proyecto.
+    const vinculos = db.prepare('SELECT proyecto_id, sistema_id FROM proyecto_sistema').all();
+    const sistemaIdsPorProyecto = new Map();
+    for (const v of vinculos) {
+      if (!sistemaIdsPorProyecto.has(v.proyecto_id)) sistemaIdsPorProyecto.set(v.proyecto_id, []);
+      sistemaIdsPorProyecto.get(v.proyecto_id).push(v.sistema_id);
+    }
+    proyectos = proyectos.map((p) => ({ ...p, sistemaIds: sistemaIdsPorProyecto.get(p.id) ?? [] }));
   }
   res.json(proyectos);
 });

@@ -1,9 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import ModalDialogo from '../components/ModalDialogo.vue';
+import FormularioProyecto from '../components/FormularioProyecto.vue';
 import { api } from '../api.js';
-import { hoyISO, finDeMesActualISO } from '../fechas.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 const router = useRouter();
@@ -12,6 +11,7 @@ const sistema = ref(null);
 const proyectos = ref([]);
 const cargando = ref(true);
 const error = ref(null);
+const formularioRef = ref(null);
 
 async function cargar() {
   cargando.value = true;
@@ -36,57 +36,10 @@ function abrirProyecto(id) {
   router.push({ name: 'detalle-proyecto', params: { id } });
 }
 
-// --- Modal "Nuevo proyecto" ---
-const mostrarModalNuevo = ref(false);
-const nombreNuevoProyecto = ref('');
-const inicioNuevoProyecto = ref('');
-const finNuevoProyecto = ref('');
-const responsableNuevoProyecto = ref('');
-const sistemasCatalogo = ref([]);
-const sistemasMarcados = ref([]); // ids de sistema marcados en el multi-select
-const responsablesCatalogo = ref([]);
-
-async function abrirModalNuevo() {
-  try {
-    nombreNuevoProyecto.value = '';
-    // Por defecto: hoy -> fin de este mes. El usuario puede cambiarlas.
-    inicioNuevoProyecto.value = hoyISO();
-    finNuevoProyecto.value = finDeMesActualISO();
-    responsableNuevoProyecto.value = '';
-    [sistemasCatalogo.value, responsablesCatalogo.value] = await Promise.all([
-      api.sistemas.listar(),
-      api.responsables.listar(),
-    ]);
-    // El sistema actual ya viene pre-marcado: es donde estás parado.
-    sistemasMarcados.value = [Number(props.id)];
-    mostrarModalNuevo.value = true;
-  } catch (e) {
-    alert(e.message);
-  }
-}
-
-async function crearProyecto() {
-  const nombre = nombreNuevoProyecto.value.trim();
-  if (!nombre || sistemasMarcados.value.length === 0) return;
-
-  try {
-    const creado = await api.proyectos.crear({
-      nombre,
-      inicio: inicioNuevoProyecto.value || null,
-      fin: finNuevoProyecto.value || null,
-      responsable_id: responsableNuevoProyecto.value || null,
-    });
-    // El endpoint de creación solo guarda el nombre; los vínculos a sistema se
-    // hacen con llamadas separadas al endpoint ya existente de vincular.
-    for (const sistemaId of sistemasMarcados.value) {
-      await api.proyectos.vincularSistema(creado.id, sistemaId);
-    }
-
-    mostrarModalNuevo.value = false;
-    abrirProyecto(creado.id);
-  } catch (e) {
-    alert(e.message);
-  }
+// Igual que antes: crear desde el atajo del sistema navega directo al
+// cronograma del proyecto nuevo.
+function onProyectoCreado(proyecto) {
+  abrirProyecto(proyecto.id);
 }
 
 async function borrarProyecto(proyecto) {
@@ -109,7 +62,7 @@ async function borrarProyecto(proyecto) {
         <button class="primario" @click="router.push({ name: 'sistema-cronograma', params: { id: sistema.id } })">
           Ver cronograma del sistema
         </button>
-        <button class="primario" @click="abrirModalNuevo">+ Nuevo proyecto</button>
+        <button class="primario" @click="formularioRef.abrir()">+ Nuevo proyecto</button>
       </div>
     </div>
 
@@ -125,37 +78,7 @@ async function borrarProyecto(proyecto) {
       <p v-else>Este sistema todavía no tiene proyectos.</p>
     </template>
 
-    <ModalDialogo v-if="mostrarModalNuevo" titulo="Nuevo proyecto" @cerrar="mostrarModalNuevo = false">
-      <form @submit.prevent="crearProyecto">
-        <p>
-          <label>Nombre<br /><input v-model="nombreNuevoProyecto" autofocus required /></label>
-        </p>
-        <p class="fila-fechas">
-          <label>Inicio<br /><input type="date" v-model="inicioNuevoProyecto" /></label>
-          <label>Fin<br /><input type="date" v-model="finNuevoProyecto" /></label>
-        </p>
-        <p>
-          <label>
-            Responsable del proyecto<br />
-            <select v-model="responsableNuevoProyecto">
-              <option value="">Sin asignar</option>
-              <option v-for="r in responsablesCatalogo" :key="r.id" :value="r.id">{{ r.nombre }}</option>
-            </select>
-          </label>
-        </p>
-        <p>
-          Sistemas<br />
-          <label v-for="s in sistemasCatalogo" :key="s.id" class="opcion-sistema">
-            <input type="checkbox" :value="s.id" v-model="sistemasMarcados" />
-            {{ s.nombre }}
-          </label>
-        </p>
-        <div class="acciones-formulario">
-          <button type="button" @click="mostrarModalNuevo = false">Cancelar</button>
-          <button type="submit" class="primario" :disabled="sistemasMarcados.length === 0">Crear</button>
-        </div>
-      </form>
-    </ModalDialogo>
+    <FormularioProyecto ref="formularioRef" :sistema-preseleccionado="id" @creado="onProyectoCreado" />
   </section>
 
   <p v-else-if="error" class="error">{{ error }}</p>
@@ -187,20 +110,6 @@ async function borrarProyecto(proyecto) {
   justify-content: space-between;
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--border);
-}
-.opcion-sistema {
-  display: block;
-  padding: 0.15rem 0;
-}
-.fila-fechas {
-  display: flex;
-  gap: 1rem;
-}
-.acciones-formulario {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
 }
 .error {
   color: var(--rojo);
