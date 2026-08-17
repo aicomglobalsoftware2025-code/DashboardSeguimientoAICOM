@@ -299,6 +299,7 @@ function abrirBitacora(tarea) {
             @cambiar-estado="cambiarEstadoInline"
             @cambiar-responsable="cambiarResponsableInline"
             @cambio="emit('cambio')"
+            @abrir-bitacora="abrirBitacora"
           />
           <tr v-if="tareasSimples.length === 0">
             <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>

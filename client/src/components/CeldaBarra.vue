@@ -26,13 +26,18 @@ const props = defineProps({
   hoyIndice: { type: Number, default: -1 },
 });
 
-const emit = defineEmits(['cambio']);
+const emit = defineEmits(['cambio', 'clic']);
 
 // Ancho de columna en píxeles: DEBE coincidir con el <col style="width: 30px">
 // del <colgroup> en GridSeguimiento.vue — es lo que traduce desplazamiento
 // en píxeles a número de días arrastrados.
 const ANCHO_COLUMNA_DIA = 30;
 const ZONA_BORDE_PX = 8;
+// Umbral clic-vs-arrastre: por debajo de esto, el gesto se trata como un
+// clic quieto (abre la bitácora, no toca fechas) en vez de un arrastre real.
+// 6px en vez de un valor más chico porque el pulso de la mano ya mueve el
+// puntero unos px incluso en un clic normal.
+const UMBRAL_ARRASTRE_PX = 6;
 
 // Índices REALES (sin recortar) de inicio/fin dentro de la ventana visible.
 // Si son null, la tarea está recortada (su fecha real cae fuera de lo que se
@@ -46,8 +51,17 @@ const indicesReales = computed(() => {
   return { inicioIdx, finIdx };
 });
 
-// Estado del arrastre en curso (null = no se está arrastrando).
+// `arrastre` guarda la última posición conocida para PINTAR la barra — a
+// propósito se queda con el valor optimista después de guardar (no se limpia
+// solo por terminar el gesto), así no parpadea de vuelta a la posición vieja
+// mientras se espera el refresco del padre. `arrastrando` es la bandera de
+// "¿el gesto sigue activo ahora mismo?": esa SÍ se resetea siempre al soltar
+// o cancelar. Antes eran la misma variable, y como `arrastre` nunca se
+// limpiaba, un simple pointermove de hover (sin botón presionado) después de
+// un arrastre exitoso se seguía interpretando como arrastre en curso,
+// corriendo la barra sola con solo mover el mouse.
 const arrastre = ref(null);
+const arrastrando = ref(false);
 const zonaHover = ref(null); // 'inicio' | 'fin' | 'mover' | null, solo para el cursor
 
 // rangoVisibleBarra ya recorta la tarea a los bordes de la ventana visible
@@ -74,6 +88,7 @@ function onPointerDown(ev) {
   if (!indicesReales.value) return; // recortada o sin fechas: no se arrastra
   const modo = zonaEnPunto(ev);
   ev.currentTarget.setPointerCapture(ev.pointerId);
+  arrastrando.value = true;
   arrastre.value = {
     modo,
     inicioIdx: indicesReales.value.inicioIdx,
@@ -85,7 +100,7 @@ function onPointerDown(ev) {
 }
 
 function onPointerMove(ev) {
-  if (!arrastre.value) {
+  if (!arrastrando.value) {
     zonaHover.value = esPM.value && indicesReales.value ? zonaEnPunto(ev) : null;
     return;
   }
@@ -112,10 +127,20 @@ function onPointerMove(ev) {
 async function onPointerUp(ev) {
   if (!arrastre.value) return;
   ev.currentTarget.releasePointerCapture(ev.pointerId);
+  arrastrando.value = false; // el gesto termina aquí SIEMPRE, pase lo que pase abajo
+
+  const distanciaPx = Math.abs(ev.clientX - arrastre.value.startX);
+  if (distanciaPx < UMBRAL_ARRASTRE_PX) {
+    // No fue un arrastre real: es un clic quieto sobre la barra. No se toca
+    // ninguna fecha; se abre la bitácora igual que un clic en el título.
+    arrastre.value = null;
+    emit('clic');
+    return;
+  }
 
   const { modo, inicioIdx, finIdx, startInicioIdx, startFinIdx } = arrastre.value;
   if (inicioIdx === startInicioIdx && finIdx === startFinIdx) {
-    arrastre.value = null; // se soltó sin mover nada
+    arrastre.value = null; // arrastre real pero sin llegar a cruzar un día completo
     return;
   }
 
@@ -134,13 +159,21 @@ async function onPointerUp(ev) {
   }
 }
 
+// Si el navegador interrumpe el gesto (pointercancel) en vez de terminarlo
+// con pointerup normal, hay que soltar `arrastrando` igual — si no, queda
+// pegado en true por la misma razón que el bug original.
+function onPointerCancel() {
+  arrastrando.value = false;
+  arrastre.value = null; // se descarta el preview: no hubo un guardado que confirmar
+}
+
 function onPointerLeave() {
-  if (!arrastre.value) zonaHover.value = null;
+  if (!arrastrando.value) zonaHover.value = null;
 }
 
 const cursorActual = computed(() => {
   if (!esPM.value) return 'default'; // RESPONSABLE: nunca cursor de mover/estirar
-  if (arrastre.value) return arrastre.value.modo === 'mover' ? 'grabbing' : 'ew-resize';
+  if (arrastrando.value) return arrastre.value.modo === 'mover' ? 'grabbing' : 'ew-resize';
   if (!indicesReales.value) return 'default';
   if (zonaHover.value === 'mover') return 'grab';
   if (zonaHover.value === 'inicio' || zonaHover.value === 'fin') return 'ew-resize';
@@ -191,6 +224,7 @@ const segmentos = computed(() => {
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
+      @pointercancel="onPointerCancel"
       @pointerleave="onPointerLeave"
     ></td>
     <td v-else :colspan="seg.colspan" class="celda-vacia" :class="{ 'celda-hoy': seg.tipo === 'hoy' }"></td>

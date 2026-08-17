@@ -73,7 +73,7 @@ function onCambiarResponsable(tarea, ev) {
     </td>
     <td class="col-fecha sticky sticky-3">{{ formatoCorto(tarea.inicio) }}</td>
     <td class="col-fecha sticky sticky-4">{{ formatoCorto(tarea.fin) }}</td>
-    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" />
+    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" @clic="emit('abrir-bitacora', tarea)" />
   </tr>
 
   <template v-if="expandido">
@@ -100,7 +100,7 @@ function onCambiarResponsable(tarea, ev) {
       </td>
       <td class="col-fecha sticky sticky-3">{{ formatoCorto(sub.inicio) }}</td>
       <td class="col-fecha sticky sticky-4">{{ formatoCorto(sub.fin) }}</td>
-      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" />
+      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" @clic="emit('abrir-bitacora', sub)" />
     </tr>
   </template>
 </template>
