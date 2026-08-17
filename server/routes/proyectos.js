@@ -3,6 +3,8 @@ import { db } from '../db.js';
 
 export const proyectosRouter = Router();
 
+const ESTADOS_PROYECTO_VALIDOS = ['Activo', 'Inactivo', 'Finalizado'];
+
 // GET /api/proyectos  (?sistema_id= para filtrar)
 proyectosRouter.get('/', (req, res) => {
   const { sistema_id } = req.query;
@@ -73,6 +75,8 @@ proyectosRouter.get('/:id', (req, res) => {
 proyectosRouter.post('/', (req, res) => {
   const { nombre, inicio = null, fin = null, responsable_id = null, orden = 0 } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
+  // Un proyecto nuevo SIEMPRE nace 'Activo': no se acepta 'estado' del
+  // cliente aquí (ni se incluye en el INSERT), usa el DEFAULT de la columna.
 
   try {
     const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, responsable_id, orden) VALUES (?, ?, ?, ?, ?)').run(nombre, inicio, fin, responsable_id, orden);
@@ -86,16 +90,21 @@ proyectosRouter.post('/', (req, res) => {
 });
 
 proyectosRouter.put('/:id', (req, res) => {
-  const { nombre, inicio, fin, responsable_id, orden } = req.body;
+  const { nombre, inicio, fin, responsable_id, estado, orden } = req.body;
   const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
+  if (estado !== undefined && !ESTADOS_PROYECTO_VALIDOS.includes(estado)) {
+    return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS_PROYECTO_VALIDOS.join(', ')}` });
+  }
+
   try {
-    db.prepare('UPDATE proyecto SET nombre = ?, inicio = ?, fin = ?, responsable_id = ?, orden = ? WHERE id = ?').run(
+    db.prepare('UPDATE proyecto SET nombre = ?, inicio = ?, fin = ?, responsable_id = ?, estado = ?, orden = ? WHERE id = ?').run(
       nombre ?? existente.nombre,
       inicio === undefined ? existente.inicio : inicio,
       fin === undefined ? existente.fin : fin,
       responsable_id === undefined ? existente.responsable_id : responsable_id,
+      estado ?? existente.estado,
       orden ?? existente.orden,
       req.params.id
     );

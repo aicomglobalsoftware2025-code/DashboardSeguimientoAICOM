@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import ModalDialogo from '../components/ModalDialogo.vue';
 import GridSeguimiento from '../components/GridSeguimiento.vue';
+import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import { api } from '../api.js';
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
@@ -56,7 +57,8 @@ const responsableDelProyecto = computed(() =>
 
 // --- Editar proyecto (nombre + fechas base del eje + responsable) ---
 const mostrarModalProyecto = ref(false);
-const formProyecto = ref({ nombre: '', inicio: '', fin: '', responsable_id: '' });
+const formProyecto = ref({ nombre: '', inicio: '', fin: '', responsable_id: '', estado: 'Activo' });
+const ESTADOS_PROYECTO = ['Activo', 'Inactivo', 'Finalizado'];
 
 function abrirEditarProyecto() {
   formProyecto.value = {
@@ -64,6 +66,7 @@ function abrirEditarProyecto() {
     inicio: proyecto.value.inicio ?? '',
     fin: proyecto.value.fin ?? '',
     responsable_id: proyecto.value.responsable_id ?? '',
+    estado: proyecto.value.estado ?? 'Activo',
   };
   mostrarModalProyecto.value = true;
 }
@@ -77,6 +80,7 @@ async function guardarProyecto() {
       inicio: formProyecto.value.inicio || null,
       fin: formProyecto.value.fin || null,
       responsable_id: formProyecto.value.responsable_id || null,
+      estado: formProyecto.value.estado,
     });
     mostrarModalProyecto.value = false;
     await cargar();
@@ -93,6 +97,7 @@ async function guardarProyecto() {
     <div class="encabezado">
       <h2>{{ proyecto.nombre }}</h2>
       <div class="datos-proyecto">
+        <ChipEstadoProyecto :estado="proyecto.estado" />
         <span v-if="responsableDelProyecto" class="chip-responsable" :style="{ backgroundColor: responsableDelProyecto.color }">
           {{ responsableDelProyecto.nombre }}
         </span>
@@ -132,6 +137,14 @@ async function guardarProyecto() {
             <select v-model="formProyecto.responsable_id">
               <option value="">Sin asignar</option>
               <option v-for="r in responsables" :key="r.id" :value="r.id">{{ r.nombre }}</option>
+            </select>
+          </label>
+        </p>
+        <p>
+          <label>
+            Estado<br />
+            <select v-model="formProyecto.estado">
+              <option v-for="e in ESTADOS_PROYECTO" :key="e" :value="e">{{ e }}</option>
             </select>
           </label>
         </p>

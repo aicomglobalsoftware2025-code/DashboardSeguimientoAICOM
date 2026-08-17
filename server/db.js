@@ -28,6 +28,7 @@ db.exec(`
     inicio         TEXT,
     fin            TEXT,
     responsable_id INTEGER REFERENCES responsable(id),
+    estado         TEXT NOT NULL DEFAULT 'Activo' CHECK (estado IN ('Activo', 'Inactivo', 'Finalizado')),
     orden          INTEGER NOT NULL DEFAULT 0
   );
 
@@ -110,3 +111,7 @@ const columnasProyecto = db.prepare('PRAGMA table_info(proyecto)').all().map((c)
 if (!columnasProyecto.includes('inicio')) db.exec('ALTER TABLE proyecto ADD COLUMN inicio TEXT');
 if (!columnasProyecto.includes('fin')) db.exec('ALTER TABLE proyecto ADD COLUMN fin TEXT');
 if (!columnasProyecto.includes('responsable_id')) db.exec('ALTER TABLE proyecto ADD COLUMN responsable_id INTEGER REFERENCES responsable(id)');
+// Sin CHECK aquí: SQLite restringe agregar constraints por ALTER TABLE en
+// tablas ya existentes. Los 3 valores válidos se validan en el código de
+// las rutas (ver ESTADOS_PROYECTO_VALIDOS en routes/proyectos.js).
+if (!columnasProyecto.includes('estado')) db.exec("ALTER TABLE proyecto ADD COLUMN estado TEXT NOT NULL DEFAULT 'Activo'");

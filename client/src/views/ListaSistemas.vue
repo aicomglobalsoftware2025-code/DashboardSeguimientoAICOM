@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import FormularioProyecto from '../components/FormularioProyecto.vue';
+import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import { api } from '../api.js';
 
 const router = useRouter();
@@ -34,13 +35,27 @@ async function onProyectoCreado() {
   proyectos.value = await api.proyectos.listar();
 }
 
+// Filtro de estado: se aplica UNA vez sobre la lista completa, y las tres
+// zonas siguientes leen de ese resultado ya filtrado — así ninguna zona
+// puede quedar desincronizada de las demás.
+const filtroEstado = ref('no_finalizados');
+const proyectosFiltrados = computed(() => {
+  switch (filtroEstado.value) {
+    case 'todos': return proyectos.value;
+    case 'finalizados': return proyectos.value.filter((p) => p.estado === 'Finalizado');
+    case 'activos': return proyectos.value.filter((p) => p.estado === 'Activo');
+    case 'inactivos': return proyectos.value.filter((p) => p.estado === 'Inactivo');
+    default: return proyectos.value.filter((p) => p.estado !== 'Finalizado'); // 'no_finalizados'
+  }
+});
+
 // El tipo de proyecto se DERIVA del número de sistemas vinculados, nunca de
 // una columna "tipo": 1 = propio, >1 = general, 0 = sin sistema.
 function proyectosPropiosDe(sistemaId) {
-  return proyectos.value.filter((p) => p.sistemaIds.length === 1 && p.sistemaIds[0] === sistemaId);
+  return proyectosFiltrados.value.filter((p) => p.sistemaIds.length === 1 && p.sistemaIds[0] === sistemaId);
 }
-const proyectosGenerales = computed(() => proyectos.value.filter((p) => p.sistemaIds.length > 1));
-const proyectosSinSistema = computed(() => proyectos.value.filter((p) => p.sistemaIds.length === 0));
+const proyectosGenerales = computed(() => proyectosFiltrados.value.filter((p) => p.sistemaIds.length > 1));
+const proyectosSinSistema = computed(() => proyectosFiltrados.value.filter((p) => p.sistemaIds.length === 0));
 
 function abrirSistema(id) {
   router.push({ name: 'detalle-sistema', params: { id } });
@@ -58,14 +73,29 @@ function abrirProyecto(id) {
     <template v-else>
       <div class="barra-superior">
         <h2 class="zona-titulo">Sistemas</h2>
-        <button class="primario" @click="formularioRef.abrir()">+ Crear proyecto</button>
+        <div class="controles-superior">
+          <label class="selector-estado">
+            Estado
+            <select v-model="filtroEstado">
+              <option value="no_finalizados">No finalizados</option>
+              <option value="todos">Todos</option>
+              <option value="finalizados">Solo finalizados</option>
+              <option value="activos">Solo activos</option>
+              <option value="inactivos">Solo inactivos</option>
+            </select>
+          </label>
+          <button class="primario" @click="formularioRef.abrir()">+ Crear proyecto</button>
+        </div>
       </div>
       <div class="rejilla">
         <div v-for="s in sistemas" :key="s.id" class="tarjeta-sistema">
           <button class="encabezado-sistema" @click="abrirSistema(s.id)">{{ s.nombre }}</button>
           <ul v-if="proyectosPropiosDe(s.id).length" class="lista-proyectos-tarjeta">
             <li v-for="p in proyectosPropiosDe(s.id)" :key="p.id">
-              <button class="item-proyecto" @click="abrirProyecto(p.id)">{{ p.nombre }}</button>
+              <button class="item-proyecto" @click="abrirProyecto(p.id)">
+                {{ p.nombre }}
+                <ChipEstadoProyecto :estado="p.estado" />
+              </button>
             </li>
           </ul>
           <p v-else class="sin-proyectos">Sin proyectos propios.</p>
@@ -76,7 +106,8 @@ function abrirProyecto(id) {
       <p v-if="proyectosGenerales.length === 0" class="sin-proyectos">No hay proyectos que abarquen varios sistemas.</p>
       <div v-else class="rejilla-proyectos">
         <button v-for="p in proyectosGenerales" :key="p.id" class="tarjeta-proyecto" @click="abrirProyecto(p.id)">
-          {{ p.nombre }}
+          <span>{{ p.nombre }}</span>
+          <ChipEstadoProyecto :estado="p.estado" />
         </button>
       </div>
 
@@ -84,7 +115,8 @@ function abrirProyecto(id) {
       <p v-if="proyectosSinSistema.length === 0" class="sin-proyectos">No hay proyectos sin sistema.</p>
       <div v-else class="rejilla-proyectos">
         <button v-for="p in proyectosSinSistema" :key="p.id" class="tarjeta-proyecto" @click="abrirProyecto(p.id)">
-          {{ p.nombre }}
+          <span>{{ p.nombre }}</span>
+          <ChipEstadoProyecto :estado="p.estado" />
         </button>
       </div>
 
@@ -104,6 +136,18 @@ function abrirProyecto(id) {
 }
 .zona-titulo {
   margin: 0;
+}
+.controles-superior {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.selector-estado {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 .zona-encabezado {
   background: var(--accent-suave);
@@ -141,6 +185,10 @@ function abrirProyecto(id) {
 }
 .item-proyecto {
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   text-align: left;
   background: transparent;
   border: none;
@@ -162,8 +210,11 @@ function abrirProyecto(id) {
   gap: 0.75rem;
 }
 .tarjeta-proyecto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   padding: 1rem;
-  text-align: center;
   font-weight: 600;
   background: var(--bg-suave);
 }
