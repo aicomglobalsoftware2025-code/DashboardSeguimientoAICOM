@@ -225,6 +225,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
               @nueva-subtarea="abrirNuevaSubtarea"
               @cambiar-estado="cambiarEstadoInline"
               @cambiar-responsable="cambiarResponsableInline"
+              @cambio="emit('cambio')"
             />
             <tr v-if="grupo.tareas.length === 0">
               <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
@@ -252,6 +253,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
             @nueva-subtarea="abrirNuevaSubtarea"
             @cambiar-estado="cambiarEstadoInline"
             @cambiar-responsable="cambiarResponsableInline"
+            @cambio="emit('cambio')"
           />
           <tr v-if="tareasSimples.length === 0">
             <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>

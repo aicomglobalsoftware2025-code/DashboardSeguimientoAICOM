@@ -17,7 +17,7 @@ const props = defineProps({
 // Plegado: colapsado por defecto, cada tarea recuerda su propio estado.
 const expandido = ref(false);
 
-const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable']);
+const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable', 'cambio']);
 
 function colorEstado(estadoId) {
   return props.estados.find((e) => e.id === estadoId)?.color ?? '#9AA0A6';
@@ -49,7 +49,7 @@ function onCambiarResponsable(tarea, ev) {
         <select class="chip chip-estado" :value="tarea.estado_id" :style="{ backgroundColor: colorEstado(tarea.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === tarea.estado_id)?.nombre ?? '')" @change="onCambiarEstado(tarea, $event)">
           <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
         </select>
-        <span class="titulo" :title="tarea.titulo">{{ tarea.titulo }}</span>
+        <span class="titulo" :class="{ 'con-hijos': tarea.subtareas.length }" :title="tarea.titulo">{{ tarea.titulo }}</span>
       </span>
       <span class="botones">
         <button title="Nueva subtarea" @click="emit('nueva-subtarea', tarea)">+ sub</button>
@@ -65,13 +65,14 @@ function onCambiarResponsable(tarea, ev) {
     </td>
     <td class="col-fecha sticky sticky-3">{{ formatoCorto(tarea.inicio) }}</td>
     <td class="col-fecha sticky sticky-4">{{ formatoCorto(tarea.fin) }}</td>
-    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" :hoy-indice="hoyIndice" />
+    <CeldaBarra :tarea="tarea" :dias="dias" :color="colorEstado(tarea.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" />
   </tr>
 
   <template v-if="expandido">
     <tr v-for="sub in tarea.subtareas" :key="sub.id" class="fila-tarea fila-subtarea">
       <td class="col-tarea sticky sticky-1">
         <span class="bloque-titulo con-sangria">
+          <span class="boton-plegar-hueco"></span>
           <select class="chip chip-estado" :value="sub.estado_id" :style="{ backgroundColor: colorEstado(sub.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === sub.estado_id)?.nombre ?? '')" @change="onCambiarEstado(sub, $event)">
             <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
           </select>
@@ -90,7 +91,7 @@ function onCambiarResponsable(tarea, ev) {
       </td>
       <td class="col-fecha sticky sticky-3">{{ formatoCorto(sub.inicio) }}</td>
       <td class="col-fecha sticky sticky-4">{{ formatoCorto(sub.fin) }}</td>
-      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" :hoy-indice="hoyIndice" />
+      <CeldaBarra :tarea="sub" :dias="dias" :color="colorEstado(sub.estado_id)" :hoy-indice="hoyIndice" @cambio="emit('cambio')" />
     </tr>
   </template>
 </template>
@@ -126,7 +127,7 @@ function onCambiarResponsable(tarea, ev) {
   overflow: hidden;
 }
 .con-sangria {
-  padding-left: 1.25rem;
+  padding-left: 1.5rem;
 }
 /* Título en UNA sola línea: con white-space:nowrap es imposible partir una
    palabra a la mitad. flex:1 + min-width:0 son los que hacen que el
@@ -140,6 +141,11 @@ function onCambiarResponsable(tarea, ev) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Tareas con subtareas (las que muestran el triángulo ▸/▾) van en negrita
+   para distinguirse como "padre" de un vistazo. */
+.titulo.con-hijos {
+  font-weight: 700;
 }
 .col-fecha {
   text-align: center;
