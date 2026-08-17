@@ -20,7 +20,7 @@ const props = defineProps({
 // Plegado: colapsado por defecto, cada tarea recuerda su propio estado.
 const expandido = ref(false);
 
-const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable', 'cambio']);
+const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable', 'cambio', 'abrir-bitacora']);
 
 function colorEstado(estadoId) {
   return props.estados.find((e) => e.id === estadoId)?.color ?? '#9AA0A6';
@@ -56,7 +56,7 @@ function onCambiarResponsable(tarea, ev) {
         <select class="chip chip-estado" :value="tarea.estado_id" :style="{ backgroundColor: colorEstado(tarea.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === tarea.estado_id)?.nombre ?? '')" @change="onCambiarEstado(tarea, $event)">
           <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
         </select>
-        <span class="titulo" :class="{ 'con-hijos': tarea.subtareas.length }" :title="tarea.titulo">{{ tarea.titulo }}</span>
+        <span class="titulo" :class="{ 'con-hijos': tarea.subtareas.length }" :title="tarea.titulo" @click="emit('abrir-bitacora', tarea)">{{ tarea.titulo }}</span>
       </span>
       <span class="botones">
         <button title="Nueva subtarea" @click="emit('nueva-subtarea', tarea)">+ sub</button>
@@ -84,7 +84,7 @@ function onCambiarResponsable(tarea, ev) {
           <select class="chip chip-estado" :value="sub.estado_id" :style="{ backgroundColor: colorEstado(sub.estado_id) }" :title="'Estado: ' + (estados.find(e => e.id === sub.estado_id)?.nombre ?? '')" @change="onCambiarEstado(sub, $event)">
             <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
           </select>
-          <span class="titulo" :title="sub.titulo">{{ sub.titulo }}</span>
+          <span class="titulo" :title="sub.titulo" @click="emit('abrir-bitacora', sub)">{{ sub.titulo }}</span>
         </span>
         <span class="botones">
           <button v-if="esPM" title="Editar" @click="emit('editar', sub)">✎</button>
@@ -150,6 +150,10 @@ function onCambiarResponsable(tarea, ev) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
+}
+.titulo:hover {
+  text-decoration: underline;
 }
 /* Tareas con subtareas (las que muestran el triángulo ▸/▾) van en negrita
    para distinguirse como "padre" de un vistazo. */

@@ -2,8 +2,10 @@
 import { ref, computed, nextTick } from 'vue';
 import ModalDialogo from './ModalDialogo.vue';
 import FilaTarea from './FilaTarea.vue';
+import DrawerBitacora from './DrawerBitacora.vue';
 import { api } from '../api.js';
 import { calcularRangoExtendido, generarColumnasTiempo, hoyISO, finDeMesActualISO, inicioDeMesActualISO, ventanaHoy } from '../fechas.js';
+import { useSesion } from '../composables/useSesion.js';
 
 // Grid de Seguimiento reutilizable: lo usan tanto DetalleProyecto.vue (grupos
 // = sistemas de UN proyecto) como SistemaCronograma.vue (grupos = proyectos
@@ -21,8 +23,38 @@ const props = defineProps({
 const emit = defineEmits(['cambio']);
 
 const modoAgrupado = computed(() => props.siempreAgrupar || props.grupos.length > 1);
-const tareasSimples = computed(() => props.grupos[0]?.tareas ?? []);
 
+// Toggle "Ver todo / Solo mis tareas". Es SOLO de visualización: no toca
+// datos, permisos, ni el eje de tiempo (por eso todasLasTareas, usado por el
+// rango "total", sigue leyendo de props.grupos SIN filtrar más abajo).
+const { usuario } = useSesion();
+const soloMisTareas = ref(false);
+
+// Una tarea raíz se muestra si es del usuario, O si alguna de sus subtareas
+// lo es (para no dejarla huérfana). Las subtareas visibles de una tarea
+// mostrada son SIEMPRE solo las del usuario, sea cual sea el motivo por el
+// que el padre quedó visible.
+function filtrarTareasDelUsuario(tareas) {
+  const miId = usuario.value?.id;
+  return tareas
+    .map((t) => {
+      const subtareasMias = t.subtareas.filter((s) => s.responsable_id === miId);
+      const tareaEsMia = t.responsable_id === miId;
+      if (!tareaEsMia && subtareasMias.length === 0) return null;
+      return { ...t, subtareas: subtareasMias };
+    })
+    .filter(Boolean);
+}
+
+const gruposFiltrados = computed(() => {
+  if (!soloMisTareas.value) return props.grupos;
+  return props.grupos.map((g) => ({ ...g, tareas: filtrarTareasDelUsuario(g.tareas) }));
+});
+
+const tareasSimples = computed(() => gruposFiltrados.value[0]?.tareas ?? []);
+
+// SIN filtrar a propósito: el eje de tiempo no debe angostarse ni moverse
+// por activar "Solo mis tareas".
 const todasLasTareas = computed(() =>
   props.grupos.flatMap((g) => g.tareas.flatMap((t) => [t, ...t.subtareas]))
 );
@@ -160,6 +192,12 @@ async function cambiarResponsableInline(tarea, responsableId) {
     alert(e.message);
   }
 }
+
+// --- Bitácora de avances (drawer lateral) ---
+const drawerBitacora = ref(null);
+function abrirBitacora(tarea) {
+  drawerBitacora.value.abrir(tarea);
+}
 </script>
 
 <template>
@@ -167,14 +205,20 @@ async function cambiarResponsableInline(tarea, responsableId) {
     <div class="leyenda">
       <span v-for="e in estadosOrdenados" :key="e.id" class="chip-leyenda" :style="{ backgroundColor: e.color }">{{ e.nombre }}</span>
     </div>
-    <label class="selector-rango">
-      Rango
-      <select v-model="rangoSeleccionado">
-        <option value="2semanas">±2 semanas (hoy)</option>
-        <option value="mes">Este mes</option>
-        <option value="total">{{ etiquetaRangoTotal }}</option>
-      </select>
-    </label>
+    <div class="controles-derecha">
+      <label class="selector-mis-tareas">
+        <input type="checkbox" v-model="soloMisTareas" />
+        {{ soloMisTareas ? 'Solo mis tareas' : 'Ver todo' }}
+      </label>
+      <label class="selector-rango">
+        Rango
+        <select v-model="rangoSeleccionado">
+          <option value="2semanas">±2 semanas (hoy)</option>
+          <option value="mes">Este mes</option>
+          <option value="total">{{ etiquetaRangoTotal }}</option>
+        </select>
+      </label>
+    </div>
   </div>
 
   <p v-if="!rango" class="vacio">
@@ -204,7 +248,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
       </thead>
       <tbody>
         <template v-if="modoAgrupado">
-          <template v-for="grupo in grupos" :key="grupo.id">
+          <template v-for="grupo in gruposFiltrados" :key="grupo.id">
             <tr class="fila-grupo">
               <td class="titulo-grupo sticky sticky-1" colspan="4">
                 {{ grupo.nombre }}
@@ -226,6 +270,7 @@ async function cambiarResponsableInline(tarea, responsableId) {
               @cambiar-estado="cambiarEstadoInline"
               @cambiar-responsable="cambiarResponsableInline"
               @cambio="emit('cambio')"
+              @abrir-bitacora="abrirBitacora"
             />
             <tr v-if="grupo.tareas.length === 0">
               <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
@@ -300,6 +345,8 @@ async function cambiarResponsableInline(tarea, responsableId) {
       </div>
     </form>
   </ModalDialogo>
+
+  <DrawerBitacora ref="drawerBitacora" />
 </template>
 
 <style scoped>
@@ -315,6 +362,20 @@ async function cambiarResponsableInline(tarea, responsableId) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+.controles-derecha {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.selector-mis-tareas {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .selector-rango {
   display: flex;

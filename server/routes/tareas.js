@@ -16,6 +16,43 @@ tareasRouter.get('/jira-keys', (req, res) => {
   res.json(filas.map((f) => f.jira_key));
 });
 
+// Bitácora de avances de una tarea (feed tipo "daily"). Protegido con
+// identidad: hace falta saber quién pide/escribe para aplicar el permiso
+// autor-o-PM en editar/borrar (ver server/routes/avances.js).
+tareasRouter.get('/:id/avances', identidad, (req, res) => {
+  const filas = db.prepare(`
+    SELECT a.*, r.nombre AS autor_nombre, r.color AS autor_color
+    FROM avance a
+    JOIN responsable r ON r.id = a.autor_id
+    WHERE a.tarea_id = ?
+    ORDER BY a.fecha DESC, a.id DESC
+  `).all(req.params.id);
+  res.json(filas);
+});
+
+// autor_id SIEMPRE sale de la sesión (req.usuario), nunca del body: así
+// nadie puede registrar un avance a nombre de otra persona.
+tareasRouter.post('/:id/avances', identidad, (req, res) => {
+  const tarea = db.prepare('SELECT id FROM tarea WHERE id = ?').get(req.params.id);
+  if (!tarea) return res.status(404).json({ error: 'Tarea no encontrada' });
+
+  const texto = (req.body.texto || '').trim();
+  if (!texto) return res.status(400).json({ error: 'texto es obligatorio' });
+  const fecha = req.body.fecha || new Date().toISOString().slice(0, 10);
+
+  const info = db.prepare(`
+    INSERT INTO avance (tarea_id, fecha, texto, autor_id)
+    VALUES (?, ?, ?, ?)
+  `).run(req.params.id, fecha, texto, req.usuario.id);
+
+  const creado = db.prepare(`
+    SELECT a.*, r.nombre AS autor_nombre, r.color AS autor_color
+    FROM avance a JOIN responsable r ON r.id = a.autor_id
+    WHERE a.id = ?
+  `).get(info.lastInsertRowid);
+  res.status(201).json(creado);
+});
+
 // Abierto a cualquier usuario logueado: crear una tarea (con sus fechas
 // iniciales) no es "editar fechas" en el sentido restringido a PM — eso
 // aplica solo a REPROGRAMAR una tarea ya existente (ver el PUT abajo).

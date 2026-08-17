@@ -70,6 +70,13 @@ export const api = {
     issues: (correo, espacio) => peticion(`/jira/issues?correo=${encodeURIComponent(correo)}&espacio=${encodeURIComponent(espacio)}`),
   },
 
+  avances: {
+    listar: (tareaId) => peticion(`/tareas/${tareaId}/avances`),
+    crear: (tareaId, datos) => peticion(`/tareas/${tareaId}/avances`, { method: 'POST', body: JSON.stringify(datos) }),
+    actualizar: (id, datos) => peticion(`/avances/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+    borrar: (id) => peticion(`/avances/${id}`, { method: 'DELETE' }),
+  },
+
   estados: {
     listar: () => peticion('/estados'),
     crear: (datos) => peticion('/estados', { method: 'POST', body: JSON.stringify(datos) }),
