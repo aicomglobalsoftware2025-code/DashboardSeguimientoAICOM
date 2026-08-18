@@ -69,6 +69,7 @@ export const api = {
     actualizar: (id, datos) => peticion(`/tareas/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
     jiraKeysUsados: () => peticion('/tareas/jira-keys'),
+    miDia: () => peticion('/tareas/mi-dia'),
     porVencer: () => peticion('/tareas/por-vencer'),
     trabajandoAhora: () => peticion('/tareas/trabajando-ahora'),
     marcarTrabajando: (id) => peticion(`/tareas/${id}/marcar-trabajando`, { method: 'POST' }),

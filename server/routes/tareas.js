@@ -17,6 +17,29 @@ const TIPOS_AVANCE_VALIDOS = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
 const RESULTADOS_SOLTAR_VALIDOS = ['terminada', 'pausar', 'sigue'];
 const ESTADOS_PAUSA_VALIDOS = ['Pendiente', 'Stand By'];
 
+// "Mi día": tareas En Curso del usuario logueado + su último avance (de
+// referencia, para reportar sin tener que abrir la bitácora a buscarlo).
+// Una consulta chica de "último avance" por tarea (no una subconsulta
+// correlacionada) porque el universo es siempre pequeño: las tareas En
+// Curso de UNA sola persona, nunca toda la tabla.
+tareasRouter.get('/mi-dia', identidad, (req, res) => {
+  const tareas = db.prepare(`
+    SELECT t.id, t.titulo, t.proyecto_id, p.nombre AS proyecto_nombre
+    FROM tarea t
+    JOIN proyecto p ON p.id = t.proyecto_id
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.responsable_id = ? AND e.nombre = 'En Curso'
+    ORDER BY p.nombre, t.titulo
+  `).all(req.usuario.id);
+
+  const ultimoAvanceStmt = db.prepare(`
+    SELECT fecha, texto, tipo FROM avance WHERE tarea_id = ? ORDER BY fecha DESC, id DESC LIMIT 1
+  `);
+  const resultado = tareas.map((t) => ({ ...t, ultimoAvance: ultimoAvanceStmt.get(t.id) ?? null }));
+
+  res.json(resultado);
+});
+
 // Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
 // antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
 tareasRouter.get('/jira-keys', (req, res) => {

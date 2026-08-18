@@ -4,9 +4,11 @@ import { useRoute, useRouter } from 'vue-router';
 import FormularioProyecto from './FormularioProyecto.vue';
 import BannerTrabajandoAhora from './BannerTrabajandoAhora.vue';
 import ModalTrabajandoAhora from './ModalTrabajandoAhora.vue';
+import BannerMiDia from './BannerMiDia.vue';
 import { useSesion } from '../composables/useSesion.js';
 import { usePermisos } from '../composables/usePermisos.js';
 import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
+import { useMiDia } from '../composables/useMiDia.js';
 
 const { esPM } = usePermisos();
 
@@ -44,14 +46,19 @@ const { usuario, cerrarSesion } = useSesion();
 function salir() {
   cerrarSesion();
   limpiarTrabajandoAhora();
+  limpiarMiDia();
   router.push({ name: 'login' });
 }
 
 // AppLayout solo se monta con sesión iniciada (ver App.vue), así que este es
-// el punto correcto para cargar la marca de "trabajando ahora" una vez por
-// sesión; los propios marcar/soltar la refrescan después.
+// el punto correcto para cargar la marca de "trabajando ahora" y las tareas
+// de "Mi día" una vez por sesión; sus propias pantallas las refrescan después.
 const { cargar: cargarTrabajandoAhora, limpiar: limpiarTrabajandoAhora } = useTrabajandoAhora();
-onMounted(cargarTrabajandoAhora);
+const { cargar: cargarMiDia, limpiar: limpiarMiDia } = useMiDia();
+onMounted(() => {
+  cargarTrabajandoAhora();
+  cargarMiDia();
+});
 </script>
 
 <template>
@@ -69,6 +76,7 @@ onMounted(cargarTrabajandoAhora);
           <h3>Seguimiento de Proyectos</h3>
           <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento && route.path === '/' }">Inicio</router-link>
           <router-link to="/por-vencer" class="enlace-menu">Por vencer</router-link>
+          <router-link to="/mi-dia" class="enlace-menu">Mi día</router-link>
           <router-link v-if="esPM" to="/equipo" class="enlace-menu">Equipo</router-link>
         </div>
 
@@ -89,6 +97,7 @@ onMounted(cargarTrabajandoAhora);
 
     <main class="contenido">
       <BannerTrabajandoAhora />
+      <BannerMiDia />
       <router-view />
     </main>
 

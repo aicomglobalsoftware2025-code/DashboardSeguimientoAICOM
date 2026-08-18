@@ -5,6 +5,7 @@ import SistemaCronograma from './views/SistemaCronograma.vue';
 import DetalleProyecto from './views/DetalleProyecto.vue';
 import PorVencer from './views/PorVencer.vue';
 import Equipo from './views/Equipo.vue';
+import MiDia from './views/MiDia.vue';
 import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
 import Login from './views/Login.vue';
@@ -20,6 +21,7 @@ export const router = createRouter({
     { path: '/proyectos/:id', name: 'detalle-proyecto', component: DetalleProyecto, props: true },
     { path: '/por-vencer', name: 'por-vencer', component: PorVencer },
     { path: '/equipo', name: 'equipo', component: Equipo },
+    { path: '/mi-dia', name: 'mi-dia', component: MiDia },
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
   ],
