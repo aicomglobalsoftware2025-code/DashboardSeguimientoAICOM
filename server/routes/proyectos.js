@@ -64,11 +64,14 @@ proyectosRouter.get('/:id', (req, res) => {
     .filter((t) => !t.tarea_padre_id)
     .map((t) => ({ ...t, subtareas: subtareasPorPadre.get(t.id) ?? [] }));
 
-  // Agrupa las tareas raíz por sistema, respetando el orden de sistemas vinculados.
-  const tareasPorSistema = sistemas.map((s) => ({
-    sistema: s,
-    tareas: tareasRaiz.filter((t) => t.sistema_id === s.id),
-  }));
+  // Agrupa las tareas raíz por sistema, respetando el orden de sistemas
+  // vinculados. Un proyecto "sin sistema" (0 vinculados) no tiene por dónde
+  // agrupar sus tareas — todas tienen sistema_id NULL — así que se arma un
+  // único grupo explícito para que el grid tenga dónde mostrarlas y ofrecer
+  // "+ agregar tarea".
+  const tareasPorSistema = sistemas.length > 0
+    ? sistemas.map((s) => ({ sistema: s, tareas: tareasRaiz.filter((t) => t.sistema_id === s.id) }))
+    : [{ sistema: null, tareas: tareasRaiz }];
 
   res.json({ ...proyecto, sistemas, tareasPorSistema });
 });

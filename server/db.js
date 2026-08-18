@@ -65,7 +65,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS tarea (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     proyecto_id    INTEGER NOT NULL,
-    sistema_id     INTEGER NOT NULL,
+    sistema_id     INTEGER REFERENCES sistema(id), -- NULL si el proyecto es "sin sistema"
     tarea_padre_id INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
     titulo         TEXT NOT NULL,
     responsable_id INTEGER REFERENCES responsable(id),
@@ -135,3 +135,52 @@ if (!columnasAvance.includes('tipo')) db.exec("ALTER TABLE avance ADD COLUMN tip
 // patrón, DEFAULT 0 para que ninguna tarea existente quede marcada sola.
 const columnasTarea = db.prepare('PRAGMA table_info(tarea)').all().map((c) => c.name);
 if (!columnasTarea.includes('trabajando_ahora')) db.exec('ALTER TABLE tarea ADD COLUMN trabajando_ahora INTEGER NOT NULL DEFAULT 0');
+
+// tarea.sistema_id debe poder ser NULL (proyectos "sin sistema" — ver
+// CLAUDE.md), pero nació NOT NULL. SQLite no permite quitar un NOT NULL con
+// ALTER TABLE: hay que reconstruir la tabla completa. Se detecta si hace
+// falta mirando PRAGMA table_info (columna "notnull"), así que correr esto
+// de nuevo en una base ya migrada no hace nada.
+const infoSistemaId = db.prepare('PRAGMA table_info(tarea)').all().find((c) => c.name === 'sistema_id');
+if (infoSistemaId?.notnull === 1) {
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE tarea_nueva (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        proyecto_id      INTEGER NOT NULL,
+        sistema_id       INTEGER REFERENCES sistema(id),
+        tarea_padre_id   INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
+        titulo           TEXT NOT NULL,
+        responsable_id   INTEGER REFERENCES responsable(id),
+        estado_id        INTEGER NOT NULL REFERENCES estado(id),
+        inicio           TEXT,
+        fin              TEXT,
+        prioridad        INTEGER,
+        jira_key         TEXT,
+        orden            INTEGER NOT NULL DEFAULT 0,
+        trabajando_ahora INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
+      );
+    `);
+    // Columnas explícitas en ambos lados (nunca SELECT *): así el orden real
+    // de columnas en el archivo .sqlite existente (que puede diferir del de
+    // un CREATE TABLE fresco, por los ALTER TABLE acumulados) no importa.
+    db.exec(`
+      INSERT INTO tarea_nueva
+        (id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora)
+      SELECT
+        id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora
+      FROM tarea;
+    `);
+    db.exec('DROP TABLE tarea;');
+    db.exec('ALTER TABLE tarea_nueva RENAME TO tarea;');
+    // DROP TABLE se lleva sus índices: se recrean igual que en la definición de arriba.
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
+      CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tarea_jira_key ON tarea(jira_key) WHERE jira_key IS NOT NULL;
+    `);
+  })();
+  db.pragma('foreign_keys = ON');
+}

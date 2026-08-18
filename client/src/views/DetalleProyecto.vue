@@ -37,14 +37,16 @@ onMounted(cargar);
 
 // GridSeguimiento agrupa por "sistema" aquí: cada grupo trae proyectoId
 // (siempre el de esta página) y sistemaId (el del grupo) ya resueltos.
+// g.sistema es null en un proyecto "sin sistema" (ver proyectos.js): ese
+// caso arma un único grupo con sistemaId null, para poder crear tareas ahí.
 const grupos = computed(() => {
   if (!proyecto.value) return [];
   return proyecto.value.tareasPorSistema.map((g) => ({
-    id: g.sistema.id,
-    nombre: g.sistema.nombre,
+    id: g.sistema?.id ?? 'sin-sistema',
+    nombre: g.sistema?.nombre ?? 'Sin sistema',
     tareas: g.tareas,
     proyectoId: proyecto.value.id,
-    sistemaId: g.sistema.id,
+    sistemaId: g.sistema?.id ?? null,
   }));
 });
 
@@ -56,8 +58,10 @@ const responsableDelProyecto = computed(() =>
 
 // Los sistemas vinculados a este proyecto salen de los mismos grupos que ya
 // usa el grid — cada grupo ES un sistema vinculado (tabla proyecto_sistema).
+// Un proyecto "sin sistema" arma un grupo con sistema:null (ver
+// proyectos.js) — se filtra para que ModalImportarJira reciba [] y no [null].
 const sistemasDelProyecto = computed(() =>
-  proyecto.value ? proyecto.value.tareasPorSistema.map((g) => g.sistema) : []
+  proyecto.value ? proyecto.value.tareasPorSistema.map((g) => g.sistema).filter(Boolean) : []
 );
 
 const modalImportarJira = ref(null);

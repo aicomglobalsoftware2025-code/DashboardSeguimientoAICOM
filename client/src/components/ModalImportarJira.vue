@@ -31,7 +31,9 @@ const seleccionados = ref(new Set());
 function abrir() {
   responsableId.value = '';
   espacio.value = 'tarea';
-  sistemaId.value = props.sistemas.length === 1 ? props.sistemas[0].id : '';
+  // Proyecto "sin sistema" (0 vinculados): no hay nada que elegir, se manda
+  // sistema_id null al crear. Con 1 se autoselecciona; con >1 elige el usuario.
+  sistemaId.value = props.sistemas.length === 1 ? props.sistemas[0].id : (props.sistemas.length === 0 ? null : '');
   error.value = null;
   issues.value = null;
   seleccionados.value = new Set();
@@ -146,7 +148,7 @@ async function importar() {
         </label>
       </p>
       <div class="acciones-formulario">
-        <button type="submit" class="primario" :disabled="!responsableId || !sistemaId || buscando">
+        <button type="submit" class="primario" :disabled="!responsableId || (sistemas.length > 0 && !sistemaId) || buscando">
           {{ buscando ? 'Buscando...' : 'Buscar' }}
         </button>
       </div>

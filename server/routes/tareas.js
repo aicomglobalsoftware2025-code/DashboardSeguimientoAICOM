@@ -167,7 +167,7 @@ tareasRouter.post('/:id/avances', identidad, (req, res) => {
 // aplica solo a REPROGRAMAR una tarea ya existente (ver el PUT abajo).
 tareasRouter.post('/', identidad, (req, res) => {
   let {
-    proyecto_id, sistema_id, tarea_padre_id = null,
+    proyecto_id, sistema_id = null, tarea_padre_id = null,
     titulo, responsable_id = null, estado_id = null,
     inicio = null, fin = null, prioridad = null, jira_key = null, orden = 0,
   } = req.body;
@@ -183,8 +183,11 @@ tareasRouter.post('/', identidad, (req, res) => {
     sistema_id = padre.sistema_id;
   }
 
-  if (!proyecto_id || !sistema_id) {
-    return res.status(400).json({ error: 'proyecto_id y sistema_id son obligatorios' });
+  // sistema_id es opcional (proyectos "sin sistema" no tienen ninguno para
+  // vincular) — la FK compuesta ya valida que, SI viene, sea un par
+  // (proyecto_id, sistema_id) realmente vinculado.
+  if (!proyecto_id) {
+    return res.status(400).json({ error: 'proyecto_id es obligatorio' });
   }
 
   // Pendiente es el estado por defecto de una tarea nueva.
