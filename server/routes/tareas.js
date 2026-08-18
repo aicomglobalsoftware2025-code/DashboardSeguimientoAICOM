@@ -12,6 +12,20 @@ function idEstadoPendiente() {
   return idEstadoPorNombre('Pendiente');
 }
 
+// Mismo formato que datetime('now') de SQLite ('YYYY-MM-DD HH:MM:SS'), para
+// poder comparar/ordenar estado_cambiado_en como texto sin conversión.
+function fechaHoraActualSQL() {
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+// Centraliza CUÁNDO se actualiza estado_cambiado_en: solo si estado_id
+// realmente cambió, nunca por cualquier otra edición de la tarea. Las 3 vías
+// que pueden cambiar el estado (chip del grid vía PUT, "trabajando ahora" al
+// soltar, e importación de Jira) deben pasar por aquí.
+function valorEstadoCambiadoEn(estadoIdActual, estadoIdNuevo, valorPrevio) {
+  return estadoIdNuevo !== estadoIdActual ? fechaHoraActualSQL() : valorPrevio;
+}
+
 // Listas fijas en código (no catálogos editables), a propósito.
 const TIPOS_AVANCE_VALIDOS = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
 const RESULTADOS_SOLTAR_VALIDOS = ['terminada', 'pausar', 'sigue'];
@@ -139,7 +153,8 @@ tareasRouter.post('/:id/soltar-trabajando', identidad, (req, res) => {
     nuevoEstadoId = idEstadoPorNombre(estadoPausa);
   }
 
-  db.prepare('UPDATE tarea SET trabajando_ahora = 0, estado_id = ? WHERE id = ?').run(nuevoEstadoId, req.params.id);
+  const nuevoEstadoCambiadoEn = valorEstadoCambiadoEn(tarea.estado_id, nuevoEstadoId, tarea.estado_cambiado_en);
+  db.prepare('UPDATE tarea SET trabajando_ahora = 0, estado_id = ?, estado_cambiado_en = ? WHERE id = ?').run(nuevoEstadoId, nuevoEstadoCambiadoEn, req.params.id);
   res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));
 });
 
@@ -218,9 +233,9 @@ tareasRouter.post('/', identidad, (req, res) => {
 
   try {
     const info = db.prepare(`
-      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden)
-      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden)
-    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden });
+      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en)
+      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden, @estado_cambiado_en)
+    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en: fechaHoraActualSQL() });
 
     res.status(201).json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
@@ -256,20 +271,24 @@ tareasRouter.put('/:id', identidad, (req, res) => {
   // No se permite mover una tarea de proyecto/sistema desde aquí: si hace
   // falta, se borra y se crea de nuevo. Evita romper la regla de herencia
   // de subtareas y la FK compuesta.
+  const nuevoEstadoId = estado_id ?? existente.estado_id;
+  const nuevoEstadoCambiadoEn = valorEstadoCambiadoEn(existente.estado_id, nuevoEstadoId, existente.estado_cambiado_en);
+
   try {
     db.prepare(`
       UPDATE tarea SET
-        titulo = ?, responsable_id = ?, estado_id = ?, inicio = ?, fin = ?, prioridad = ?, jira_key = ?, orden = ?
+        titulo = ?, responsable_id = ?, estado_id = ?, inicio = ?, fin = ?, prioridad = ?, jira_key = ?, orden = ?, estado_cambiado_en = ?
       WHERE id = ?
     `).run(
       titulo ?? existente.titulo,
       responsable_id === undefined ? existente.responsable_id : responsable_id,
-      estado_id ?? existente.estado_id,
+      nuevoEstadoId,
       inicio ?? existente.inicio,
       fin ?? existente.fin,
       prioridad ?? existente.prioridad,
       jira_key ?? existente.jira_key,
       orden ?? existente.orden,
+      nuevoEstadoCambiadoEn,
       req.params.id
     );
     res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));

@@ -76,6 +76,7 @@ db.exec(`
     jira_key       TEXT,
     orden          INTEGER NOT NULL DEFAULT 0,
     trabajando_ahora INTEGER NOT NULL DEFAULT 0,
+    estado_cambiado_en TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
   );
 
@@ -136,6 +137,15 @@ if (!columnasAvance.includes('tipo')) db.exec("ALTER TABLE avance ADD COLUMN tip
 const columnasTarea = db.prepare('PRAGMA table_info(tarea)').all().map((c) => c.name);
 if (!columnasTarea.includes('trabajando_ahora')) db.exec('ALTER TABLE tarea ADD COLUMN trabajando_ahora INTEGER NOT NULL DEFAULT 0');
 
+// estado_cambiado_en: registra cuándo cambió por última vez el estado_id de
+// la tarea (para el reporte daily). ALTER TABLE no admite un DEFAULT no
+// constante como datetime('now'), así que se agrega sin default y se
+// completa con un UPDATE aparte para no dejar nulls en las filas existentes.
+if (!columnasTarea.includes('estado_cambiado_en')) {
+  db.exec('ALTER TABLE tarea ADD COLUMN estado_cambiado_en TEXT');
+  db.exec("UPDATE tarea SET estado_cambiado_en = datetime('now') WHERE estado_cambiado_en IS NULL");
+}
+
 // tarea.sistema_id debe poder ser NULL (proyectos "sin sistema" — ver
 // CLAUDE.md), pero nació NOT NULL. SQLite no permite quitar un NOT NULL con
 // ALTER TABLE: hay que reconstruir la tabla completa. Se detecta si hace
@@ -160,6 +170,7 @@ if (infoSistemaId?.notnull === 1) {
         jira_key         TEXT,
         orden            INTEGER NOT NULL DEFAULT 0,
         trabajando_ahora INTEGER NOT NULL DEFAULT 0,
+        estado_cambiado_en TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
       );
     `);
@@ -168,9 +179,9 @@ if (infoSistemaId?.notnull === 1) {
     // un CREATE TABLE fresco, por los ALTER TABLE acumulados) no importa.
     db.exec(`
       INSERT INTO tarea_nueva
-        (id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora)
+        (id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en)
       SELECT
-        id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora
+        id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en
       FROM tarea;
     `);
     db.exec('DROP TABLE tarea;');
