@@ -69,6 +69,7 @@ onMounted(cargarTrabajandoAhora);
           <h3>Seguimiento de Proyectos</h3>
           <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento && route.path === '/' }">Inicio</router-link>
           <router-link to="/por-vencer" class="enlace-menu">Por vencer</router-link>
+          <router-link v-if="esPM" to="/equipo" class="enlace-menu">Equipo</router-link>
         </div>
 
         <!-- Paso 4: solo PM administra (ver usePermisos.js / esPM). -->

@@ -99,5 +99,6 @@ export const api = {
     crear: (datos) => peticion('/responsables', { method: 'POST', body: JSON.stringify(datos) }),
     actualizar: (id, datos) => peticion(`/responsables/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/responsables/${id}`, { method: 'DELETE' }),
+    equipo: () => peticion('/responsables/equipo'),
   },
 };
