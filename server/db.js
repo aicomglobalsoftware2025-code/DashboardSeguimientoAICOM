@@ -62,10 +62,13 @@ db.exec(`
     activo INTEGER NOT NULL DEFAULT 1
   );
 
+  -- proyecto_id solo puede ser NULL si es_libre = 1 (tareas libres, sin
+  -- proyecto ni cronograma — ver CLAUDE.md). El CHECK lo garantiza a nivel
+  -- de base; las rutas no necesitan reforzarlo por su cuenta.
   CREATE TABLE IF NOT EXISTS tarea (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    proyecto_id    INTEGER NOT NULL,
-    sistema_id     INTEGER REFERENCES sistema(id), -- NULL si el proyecto es "sin sistema"
+    proyecto_id    INTEGER REFERENCES proyecto(id),
+    sistema_id     INTEGER REFERENCES sistema(id), -- NULL si el proyecto es "sin sistema" o si es_libre
     tarea_padre_id INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
     titulo         TEXT NOT NULL,
     responsable_id INTEGER REFERENCES responsable(id),
@@ -77,6 +80,9 @@ db.exec(`
     orden          INTEGER NOT NULL DEFAULT 0,
     trabajando_ahora INTEGER NOT NULL DEFAULT 0,
     estado_cambiado_en TEXT NOT NULL DEFAULT (datetime('now')),
+    es_libre       INTEGER NOT NULL DEFAULT 0,
+    fecha_matricula TEXT,
+    CHECK (es_libre = 1 OR proyecto_id IS NOT NULL),
     FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
   );
 
@@ -187,6 +193,62 @@ if (infoSistemaId?.notnull === 1) {
     db.exec('DROP TABLE tarea;');
     db.exec('ALTER TABLE tarea_nueva RENAME TO tarea;');
     // DROP TABLE se lleva sus índices: se recrean igual que en la definición de arriba.
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
+      CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tarea_jira_key ON tarea(jira_key) WHERE jira_key IS NOT NULL;
+    `);
+  })();
+  db.pragma('foreign_keys = ON');
+}
+
+// Tareas libres (sueltas del día, sin proyecto ni cronograma — ver
+// CLAUDE.md): es_libre marca la tarea, fecha_matricula guarda cuándo se
+// anotó. Ambos DEFAULT son constantes, así que un ALTER simple basta.
+const columnasTareaLibre = db.prepare('PRAGMA table_info(tarea)').all().map((c) => c.name);
+if (!columnasTareaLibre.includes('es_libre')) db.exec('ALTER TABLE tarea ADD COLUMN es_libre INTEGER NOT NULL DEFAULT 0');
+if (!columnasTareaLibre.includes('fecha_matricula')) db.exec('ALTER TABLE tarea ADD COLUMN fecha_matricula TEXT');
+
+// tarea.proyecto_id debe poder ser NULL (solo para tareas libres), pero
+// nació NOT NULL, y el CHECK (es_libre = 1 OR proyecto_id IS NOT NULL) es un
+// constraint de tabla que ALTER TABLE tampoco puede agregar. Mismo patrón de
+// reconstrucción que el de sistema_id de arriba, detectado igual por
+// PRAGMA table_info — no vuelve a correr en una base ya migrada.
+const infoProyectoId = db.prepare('PRAGMA table_info(tarea)').all().find((c) => c.name === 'proyecto_id');
+if (infoProyectoId?.notnull === 1) {
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE tarea_nueva (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        proyecto_id      INTEGER REFERENCES proyecto(id),
+        sistema_id       INTEGER REFERENCES sistema(id),
+        tarea_padre_id   INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
+        titulo           TEXT NOT NULL,
+        responsable_id   INTEGER REFERENCES responsable(id),
+        estado_id        INTEGER NOT NULL REFERENCES estado(id),
+        inicio           TEXT,
+        fin              TEXT,
+        prioridad        INTEGER,
+        jira_key         TEXT,
+        orden            INTEGER NOT NULL DEFAULT 0,
+        trabajando_ahora INTEGER NOT NULL DEFAULT 0,
+        estado_cambiado_en TEXT NOT NULL DEFAULT (datetime('now')),
+        es_libre         INTEGER NOT NULL DEFAULT 0,
+        fecha_matricula  TEXT,
+        CHECK (es_libre = 1 OR proyecto_id IS NOT NULL),
+        FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
+      );
+    `);
+    db.exec(`
+      INSERT INTO tarea_nueva
+        (id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en, es_libre, fecha_matricula)
+      SELECT
+        id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en, es_libre, fecha_matricula
+      FROM tarea;
+    `);
+    db.exec('DROP TABLE tarea;');
+    db.exec('ALTER TABLE tarea_nueva RENAME TO tarea;');
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
       CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);

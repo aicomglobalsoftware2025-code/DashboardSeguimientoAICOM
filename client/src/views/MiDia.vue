@@ -5,6 +5,7 @@ import { formatoCorto } from '../fechas.js';
 import DrawerBitacora from '../components/DrawerBitacora.vue';
 import ModalMiDaily from '../components/ModalMiDaily.vue';
 import { useMiDia } from '../composables/useMiDia.js';
+import { useSesion } from '../composables/useSesion.js';
 
 // Registro rápido de avances: NO reemplaza la bitácora (drawer) ni el
 // resumen, es una vista adicional para reportar sin abrir tarea por tarea.
@@ -16,6 +17,7 @@ import { useMiDia } from '../composables/useMiDia.js';
 // al guardar un avance aquí, se muta el mismo array reactivo que usa el
 // banner, así que este se actualiza solo, sin recargar la página.
 const { tareas, cargar, tieneAvanceHoy } = useMiDia();
+const { usuario } = useSesion();
 
 const TIPOS_AVANCE = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
 
@@ -28,18 +30,106 @@ function abrirBitacora(t) {
   drawerRef.value.abrir(t);
 }
 
+// --- Tareas libres: checklist personal, sin proyecto ni fechas de
+// cronograma (ver CLAUDE.md). Reutiliza tal cual crear/actualizar/borrar de
+// tarea — nada de endpoints de escritura nuevos, solo es_libre=true.
+const estados = ref([]);
+const tareasLibres = ref([]);
+const nuevoTituloLibre = ref('');
+const nuevoEstadoLibre = ref('');
+const ESTADOS_INICIALES_LIBRE = ['Pendiente', 'En Curso'];
+
+function colorEstado(estadoId) {
+  return estados.value.find((e) => e.id === estadoId)?.color ?? '#9AA0A6';
+}
+
 onMounted(async () => {
   try {
     await cargar();
     // Estado local de UI por fila, aparte de los datos del servidor — cada
     // fila guarda de forma independiente, sin afectar a las demás.
     tareas.value = tareas.value.map((t) => ({ ...t, textoNuevo: '', tipoNuevo: 'Avance', guardando: false }));
+
+    const [listaEstados, listaLibres] = await Promise.all([api.estados.listar(), api.tareas.misLibres()]);
+    estados.value = listaEstados;
+    nuevoEstadoLibre.value = listaEstados.find((e) => e.nombre === 'Pendiente')?.id ?? '';
+    tareasLibres.value = listaLibres.map((t) => ({ ...t, editando: false, tituloEdicion: '' }));
   } catch (e) {
     error.value = e.message;
   } finally {
     cargando.value = false;
   }
 });
+
+async function agregarLibre() {
+  const titulo = nuevoTituloLibre.value.trim();
+  if (!titulo) return;
+  try {
+    const creada = await api.tareas.crear({
+      titulo,
+      es_libre: true,
+      estado_id: nuevoEstadoLibre.value,
+      responsable_id: usuario.value.id,
+    });
+    const estado = estados.value.find((e) => e.id === creada.estado_id);
+    tareasLibres.value.unshift({
+      ...creada,
+      estado_nombre: estado?.nombre,
+      estado_color: estado?.color,
+      editando: false,
+      tituloEdicion: '',
+    });
+    nuevoTituloLibre.value = '';
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function cambiarEstadoLibre(tarea, estadoId) {
+  try {
+    const actualizada = await api.tareas.actualizar(tarea.id, { estado_id: Number(estadoId) });
+    const estado = estados.value.find((e) => e.id === actualizada.estado_id);
+    tarea.estado_id = actualizada.estado_id;
+    tarea.estado_nombre = estado?.nombre;
+    tarea.estado_color = estado?.color;
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function empezarEdicionLibre(tarea) {
+  tarea.editando = true;
+  tarea.tituloEdicion = tarea.titulo;
+}
+
+function cancelarEdicionLibre(tarea) {
+  tarea.editando = false;
+}
+
+async function guardarEdicionLibre(tarea) {
+  const titulo = tarea.tituloEdicion.trim();
+  if (!titulo || titulo === tarea.titulo) {
+    tarea.editando = false;
+    return;
+  }
+  try {
+    const actualizada = await api.tareas.actualizar(tarea.id, { titulo });
+    tarea.titulo = actualizada.titulo;
+    tarea.editando = false;
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function borrarLibre(tarea) {
+  if (!confirm(`¿Borrar "${tarea.titulo}"?`)) return;
+  try {
+    await api.tareas.borrar(tarea.id);
+    tareasLibres.value = tareasLibres.value.filter((t) => t.id !== tarea.id);
+  } catch (e) {
+    alert(e.message);
+  }
+}
 
 async function guardar(tarea) {
   const texto = tarea.textoNuevo.trim();
@@ -109,6 +199,48 @@ async function guardar(tarea) {
         </div>
       </div>
     </div>
+
+    <section class="seccion-libres">
+      <h3>Mis tareas libres</h3>
+      <p class="subtitulo">Tareas sueltas del día, sin proyecto ni fechas de cronograma.</p>
+
+      <form class="form-nueva-libre" @submit.prevent="agregarLibre">
+        <input v-model="nuevoTituloLibre" placeholder="Nueva tarea libre..." class="input-nueva-libre" />
+        <select v-model="nuevoEstadoLibre">
+          <option v-for="nombre in ESTADOS_INICIALES_LIBRE" :key="nombre" :value="estados.find((e) => e.nombre === nombre)?.id">
+            {{ nombre }}
+          </option>
+        </select>
+        <button type="submit" class="primario" :disabled="!nuevoTituloLibre.trim()">+ Agregar</button>
+      </form>
+
+      <p v-if="tareasLibres.length === 0" class="vacio">Sin tareas libres todavía.</p>
+      <ul v-else class="lista-libres">
+        <li v-for="t in tareasLibres" :key="t.id" class="item-libre">
+          <select
+            class="chip chip-estado-libre"
+            :value="t.estado_id"
+            :style="{ backgroundColor: colorEstado(t.estado_id) }"
+            :title="'Estado: ' + t.estado_nombre"
+            @change="cambiarEstadoLibre(t, $event.target.value)"
+          >
+            <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
+          </select>
+
+          <input
+            v-if="t.editando"
+            v-model="t.tituloEdicion"
+            class="input-edicion-libre"
+            @keydown.enter="guardarEdicionLibre(t)"
+            @keydown.esc="cancelarEdicionLibre(t)"
+            @blur="guardarEdicionLibre(t)"
+          />
+          <span v-else class="titulo-libre" :title="t.titulo" @click="empezarEdicionLibre(t)">{{ t.titulo }}</span>
+
+          <button type="button" class="boton-borrar-libre" title="Borrar" @click="borrarLibre(t)">🗑</button>
+        </li>
+      </ul>
+    </section>
 
     <DrawerBitacora ref="drawerRef" />
     <ModalMiDaily ref="modalDailyRef" />
@@ -205,5 +337,70 @@ async function guardar(tarea) {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.4rem;
+}
+
+.seccion-libres {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+.form-nueva-libre {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.input-nueva-libre {
+  flex: 1;
+  min-width: 0;
+}
+.lista-libres {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.item-libre {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--bg-suave);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+}
+.chip-estado-libre {
+  flex-shrink: 0;
+  width: auto;
+  max-width: 6.5rem;
+  color: white;
+  border: none;
+  border-radius: 999px;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  appearance: none;
+  text-align: center;
+}
+.titulo-libre {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.titulo-libre:hover {
+  text-decoration: underline;
+}
+.input-edicion-libre {
+  flex: 1;
+  min-width: 0;
+}
+.boton-borrar-libre {
+  flex-shrink: 0;
+  font-size: 0.78rem;
 }
 </style>

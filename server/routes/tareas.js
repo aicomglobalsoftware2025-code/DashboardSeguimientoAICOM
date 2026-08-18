@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { identidad, soloPM } from '../middleware/identidad.js';
+import { identidad } from '../middleware/identidad.js';
 
 export const tareasRouter = Router();
 
@@ -78,6 +78,19 @@ tareasRouter.get('/mi-daily', identidad, (req, res) => {
   res.json(tareas);
 });
 
+// Tareas libres del usuario logueado (checklist personal en "Mi día"): sin
+// proyecto ni fechas de cronograma, solo estado_id y fecha_matricula.
+tareasRouter.get('/mis-libres', identidad, (req, res) => {
+  const filas = db.prepare(`
+    SELECT t.*, e.nombre AS estado_nombre, e.color AS estado_color
+    FROM tarea t
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.responsable_id = ? AND t.es_libre = 1
+    ORDER BY t.fecha_matricula DESC, t.id DESC
+  `).all(req.usuario.id);
+  res.json(filas);
+});
+
 // Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
 // antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
 tareasRouter.get('/jira-keys', (req, res) => {
@@ -100,7 +113,7 @@ tareasRouter.get('/por-vencer', identidad, (req, res) => {
     JOIN proyecto p ON p.id = t.proyecto_id
     LEFT JOIN responsable r ON r.id = t.responsable_id
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.fin IS NOT NULL AND e.nombre != 'Finalizado'
+    WHERE t.fin IS NOT NULL AND e.nombre != 'Finalizado' AND t.es_libre = 0
     ORDER BY t.fin ASC
   `).all();
   res.json(filas);
@@ -232,6 +245,7 @@ tareasRouter.post('/', identidad, (req, res) => {
     proyecto_id, sistema_id = null, tarea_padre_id = null,
     titulo, responsable_id = null, estado_id = null,
     inicio = null, fin = null, prioridad = null, jira_key = null, orden = 0,
+    es_libre = false, fecha_matricula = null,
   } = req.body;
 
   if (!titulo) return res.status(400).json({ error: 'titulo es obligatorio' });
@@ -245,11 +259,22 @@ tareasRouter.post('/', identidad, (req, res) => {
     sistema_id = padre.sistema_id;
   }
 
-  // sistema_id es opcional (proyectos "sin sistema" no tienen ninguno para
-  // vincular) — la FK compuesta ya valida que, SI viene, sea un par
-  // (proyecto_id, sistema_id) realmente vinculado.
-  if (!proyecto_id) {
-    return res.status(400).json({ error: 'proyecto_id es obligatorio' });
+  if (es_libre) {
+    // Una tarea libre no cuelga de proyecto ni sistema ni tiene fechas de
+    // cronograma: se fuerza aquí, sin confiar en lo que mande el cliente.
+    proyecto_id = null;
+    sistema_id = null;
+    inicio = null;
+    fin = null;
+    fecha_matricula = fecha_matricula || new Date().toISOString().slice(0, 10);
+  } else {
+    // sistema_id es opcional (proyectos "sin sistema" no tienen ninguno para
+    // vincular) — la FK compuesta ya valida que, SI viene, sea un par
+    // (proyecto_id, sistema_id) realmente vinculado.
+    if (!proyecto_id) {
+      return res.status(400).json({ error: 'proyecto_id es obligatorio' });
+    }
+    fecha_matricula = null;
   }
 
   // Pendiente es el estado por defecto de una tarea nueva.
@@ -257,9 +282,9 @@ tareasRouter.post('/', identidad, (req, res) => {
 
   try {
     const info = db.prepare(`
-      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en)
-      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden, @estado_cambiado_en)
-    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en: fechaHoraActualSQL() });
+      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en, es_libre, fecha_matricula)
+      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden, @estado_cambiado_en, @es_libre, @fecha_matricula)
+    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en: fechaHoraActualSQL(), es_libre: es_libre ? 1 : 0, fecha_matricula });
 
     res.status(201).json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
@@ -286,9 +311,13 @@ tareasRouter.put('/:id', identidad, (req, res) => {
   // responsable_id y fechas (incluye el arrastre de barras, que también usa
   // este PUT). Se distingue por qué campos TRAE el body, no por su valor
   // merge-eado con lo existente.
+  // Excepción: el dueño de una tarea LIBRE puede editar su propio título
+  // (checklist ágil, sin permisos de PM) — pero nada más de la lista de PM.
+  const esPropiaLibre = existente.es_libre === 1 && existente.responsable_id === req.usuario.id;
   const CAMPOS_SOLO_PM = ['titulo', 'responsable_id', 'inicio', 'fin'];
-  const cambiaCampoDePM = CAMPOS_SOLO_PM.some((campo) => req.body[campo] !== undefined);
-  if (cambiaCampoDePM && req.usuario.rol !== 'PM') {
+  const camposDePMEnBody = CAMPOS_SOLO_PM.filter((campo) => req.body[campo] !== undefined);
+  const esExcepcionTituloLibre = esPropiaLibre && camposDePMEnBody.length === 1 && camposDePMEnBody[0] === 'titulo';
+  if (camposDePMEnBody.length > 0 && req.usuario.rol !== 'PM' && !esExcepcionTituloLibre) {
     return res.status(403).json({ error: 'No tienes permiso para cambiar título, responsable o fechas de esta tarea (requiere rol PM).' });
   }
 
@@ -321,9 +350,17 @@ tareasRouter.put('/:id', identidad, (req, res) => {
   }
 });
 
-// Borra la tarea y (por ON DELETE CASCADE) sus subtareas y avances. Ahora
-// solo PM (antes estaba abierto a todos).
-tareasRouter.delete('/:id', identidad, soloPM, (req, res) => {
+// Borra la tarea y (por ON DELETE CASCADE) sus subtareas y avances. Solo PM,
+// salvo la excepción del dueño de una tarea LIBRE borrando la suya propia.
+tareasRouter.delete('/:id', identidad, (req, res) => {
+  const tarea = db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id);
+  if (!tarea) return res.status(404).json({ error: 'Tarea no encontrada' });
+
+  const esPropiaLibre = tarea.es_libre === 1 && tarea.responsable_id === req.usuario.id;
+  if (req.usuario.rol !== 'PM' && !esPropiaLibre) {
+    return res.status(403).json({ error: 'No tienes permiso para borrar esta tarea (requiere rol PM).' });
+  }
+
   db.prepare('DELETE FROM tarea WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });

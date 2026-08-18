@@ -49,7 +49,7 @@ proyectosRouter.get('/:id', (req, res) => {
   `).all(req.params.id);
 
   const todasLasTareas = db.prepare(`
-    SELECT * FROM tarea WHERE proyecto_id = ? ORDER BY orden, id
+    SELECT * FROM tarea WHERE proyecto_id = ? AND es_libre = 0 ORDER BY orden, id
   `).all(req.params.id);
 
   // Anida subtareas dentro de su tarea padre (un solo nivel, según CLAUDE.md).

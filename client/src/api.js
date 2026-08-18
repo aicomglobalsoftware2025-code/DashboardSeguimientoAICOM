@@ -71,6 +71,7 @@ export const api = {
     jiraKeysUsados: () => peticion('/tareas/jira-keys'),
     miDia: () => peticion('/tareas/mi-dia'),
     miDaily: (desde) => peticion(`/tareas/mi-daily?desde=${encodeURIComponent(desde)}`),
+    misLibres: () => peticion('/tareas/mis-libres'),
     porVencer: () => peticion('/tareas/por-vencer'),
     trabajandoAhora: () => peticion('/tareas/trabajando-ahora'),
     marcarTrabajando: (id) => peticion(`/tareas/${id}/marcar-trabajando`, { method: 'POST' }),

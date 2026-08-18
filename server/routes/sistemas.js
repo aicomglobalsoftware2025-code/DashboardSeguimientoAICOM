@@ -56,7 +56,7 @@ sistemasRouter.get('/:id/tareas', (req, res) => {
   // crearse, así que basta filtrar por sistema_id sin volver a unir contra
   // proyecto_sistema.
   const todasLasTareas = db.prepare(`
-    SELECT * FROM tarea WHERE sistema_id = ? ORDER BY proyecto_id, orden, id
+    SELECT * FROM tarea WHERE sistema_id = ? AND es_libre = 0 ORDER BY proyecto_id, orden, id
   `).all(req.params.id);
 
   // Anida subtareas dentro de su tarea padre (un solo nivel, según CLAUDE.md).
