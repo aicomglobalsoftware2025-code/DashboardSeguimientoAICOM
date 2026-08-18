@@ -54,6 +54,30 @@ tareasRouter.get('/mi-dia', identidad, (req, res) => {
   res.json(resultado);
 });
 
+// "Generar mi daily": tareas del usuario logueado para las 4 secciones del
+// reporte Scrum (por ESTADO actual, no por avances). Finalizado se filtra
+// además por estado_cambiado_en >= ?desde (el último día laborable, que
+// calcula el frontend) para no arrastrar cerradas históricas; las demás
+// secciones van sin filtro de fecha. El frontend agrupa por estado_nombre.
+tareasRouter.get('/mi-daily', identidad, (req, res) => {
+  const { desde } = req.query;
+  if (!desde) return res.status(400).json({ error: 'desde es obligatorio (YYYY-MM-DD)' });
+
+  const tareas = db.prepare(`
+    SELECT t.jira_key, t.titulo, e.nombre AS estado_nombre
+    FROM tarea t
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.responsable_id = ?
+      AND (
+        e.nombre IN ('En Curso', 'Pendiente', 'Stand By', 'Pruebas')
+        OR (e.nombre = 'Finalizado' AND t.estado_cambiado_en >= ?)
+      )
+    ORDER BY t.titulo
+  `).all(req.usuario.id, desde);
+
+  res.json(tareas);
+});
+
 // Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
 // antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
 tareasRouter.get('/jira-keys', (req, res) => {

@@ -53,6 +53,19 @@ export function inicioDeMesActualISO() {
   return `${d.getFullYear()}-${m}-01`;
 }
 
+// Para el reporte "Generar mi daily": el día laborable anterior a hoy, en
+// hora local. Si hoy es lunes, retrocede al viernes (cubre el fin de
+// semana); cualquier otro día laborable, simplemente el día anterior.
+export function ultimoDiaLaborableISO() {
+  const d = new Date();
+  const dow = d.getDay(); // 0=domingo..6=sábado
+  const diasAtras = dow === 1 ? 3 : 1; // lunes -> viernes; resto -> ayer
+  d.setDate(d.getDate() - diasAtras);
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${dia}`;
+}
+
 // Ventana móvil por defecto de la Vista de Seguimiento: hoy -14 / hoy +14
 // días de calendario (sin redondear a semana completa). generarColumnasTiempo
 // ya filtra a L-V aunque el rango no empiece en lunes.

@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue';
 import { api } from '../api.js';
 import { formatoCorto } from '../fechas.js';
 import DrawerBitacora from '../components/DrawerBitacora.vue';
+import ModalMiDaily from '../components/ModalMiDaily.vue';
 import { useMiDia } from '../composables/useMiDia.js';
 
 // Registro rápido de avances: NO reemplaza la bitácora (drawer) ni el
@@ -21,6 +22,7 @@ const TIPOS_AVANCE = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
 const cargando = ref(true);
 const error = ref(null);
 const drawerRef = ref(null);
+const modalDailyRef = ref(null);
 
 function abrirBitacora(t) {
   drawerRef.value.abrir(t);
@@ -63,6 +65,7 @@ async function guardar(tarea) {
         <h2>Mi día</h2>
         <p class="subtitulo">Reporta tu avance de hoy en tus tareas En Curso, sin abrir cada una.</p>
       </div>
+      <button class="primario" @click="modalDailyRef.abrir()">📋 Generar mi daily</button>
     </div>
 
     <p v-if="cargando">Cargando...</p>
@@ -108,6 +111,7 @@ async function guardar(tarea) {
     </div>
 
     <DrawerBitacora ref="drawerRef" />
+    <ModalMiDaily ref="modalDailyRef" />
   </section>
 </template>
 
