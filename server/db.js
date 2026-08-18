@@ -75,6 +75,7 @@ db.exec(`
     prioridad      INTEGER,
     jira_key       TEXT,
     orden          INTEGER NOT NULL DEFAULT 0,
+    trabajando_ahora INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
   );
 
@@ -129,3 +130,8 @@ if (!columnasProyecto.includes('estado')) db.exec("ALTER TABLE proyecto ADD COLU
 // valores válidos se validan en las rutas (ver TIPOS_AVANCE_VALIDOS).
 const columnasAvance = db.prepare('PRAGMA table_info(avance)').all().map((c) => c.name);
 if (!columnasAvance.includes('tipo')) db.exec("ALTER TABLE avance ADD COLUMN tipo TEXT NOT NULL DEFAULT 'Avance'");
+
+// "Trabajando ahora" (foco del día, distinto del estado En Curso): mismo
+// patrón, DEFAULT 0 para que ninguna tarea existente quede marcada sola.
+const columnasTarea = db.prepare('PRAGMA table_info(tarea)').all().map((c) => c.name);
+if (!columnasTarea.includes('trabajando_ahora')) db.exec('ALTER TABLE tarea ADD COLUMN trabajando_ahora INTEGER NOT NULL DEFAULT 0');

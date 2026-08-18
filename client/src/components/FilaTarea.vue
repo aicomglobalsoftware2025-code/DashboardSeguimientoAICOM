@@ -3,8 +3,12 @@ import { ref } from 'vue';
 import CeldaBarra from './CeldaBarra.vue';
 import { formatoCorto } from '../fechas.js';
 import { usePermisos } from '../composables/usePermisos.js';
+import { useSesion } from '../composables/useSesion.js';
+import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 
 const { esPM } = usePermisos();
+const { usuario } = useSesion();
+const { pedirMarcar, pedirSoltar } = useTrabajandoAhora();
 
 // Fragmento con más de una <tr> raíz: la propia tarea + una <tr> por cada
 // subtarea (un solo nivel, según CLAUDE.md). Así cada una queda como fila
@@ -21,6 +25,16 @@ const props = defineProps({
 const expandido = ref(false);
 
 const emit = defineEmits(['editar', 'borrar', 'nueva-subtarea', 'cambiar-estado', 'cambiar-responsable', 'cambio', 'abrir-bitacora']);
+
+// "Trabajando ahora" es personal: solo el propio responsable de la tarea
+// puede marcarla/soltarla, y solo si está En Curso (distinto del estado
+// planificado — esto es el foco del día). Ver CLAUDE.md.
+function esResponsablePropio(t) {
+  return t.responsable_id === usuario.value?.id;
+}
+function puedeMarcar(t) {
+  return esResponsablePropio(t) && !t.trabajando_ahora && props.estados.find((e) => e.id === t.estado_id)?.nombre === 'En Curso';
+}
 
 function colorEstado(estadoId) {
   return props.estados.find((e) => e.id === estadoId)?.color ?? '#9AA0A6';
@@ -43,7 +57,7 @@ function onCambiarResponsable(tarea, ev) {
 </script>
 
 <template>
-  <tr class="fila-tarea">
+  <tr class="fila-tarea" :class="{ 'trabajando-ahora': tarea.trabajando_ahora }">
     <td class="col-tarea sticky sticky-1">
       <span class="bloque-titulo">
         <button
@@ -57,8 +71,11 @@ function onCambiarResponsable(tarea, ev) {
           <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
         </select>
         <span class="titulo" :class="{ 'con-hijos': tarea.subtareas.length }" :title="tarea.titulo" @click="emit('abrir-bitacora', tarea)">{{ tarea.titulo }}</span>
+        <span v-if="tarea.trabajando_ahora" class="marca-trabajando-ahora" title="Trabajando ahora">🔥</span>
       </span>
       <span class="botones">
+        <button v-if="tarea.trabajando_ahora && esResponsablePropio(tarea)" title="Soltar &quot;trabajando ahora&quot;" @click="pedirSoltar(tarea)">⏸</button>
+        <button v-else-if="puedeMarcar(tarea)" title="Marcar &quot;trabajando ahora&quot;" @click="pedirMarcar(tarea)">▶</button>
         <button title="Nueva subtarea" @click="emit('nueva-subtarea', tarea)">+ sub</button>
         <button v-if="esPM" title="Editar" @click="emit('editar', tarea)">✎</button>
         <button v-if="esPM" title="Borrar" @click="emit('borrar', tarea)">🗑</button>
@@ -77,7 +94,7 @@ function onCambiarResponsable(tarea, ev) {
   </tr>
 
   <template v-if="expandido">
-    <tr v-for="sub in tarea.subtareas" :key="sub.id" class="fila-tarea fila-subtarea">
+    <tr v-for="sub in tarea.subtareas" :key="sub.id" class="fila-tarea fila-subtarea" :class="{ 'trabajando-ahora': sub.trabajando_ahora }">
       <td class="col-tarea sticky sticky-1">
         <span class="bloque-titulo con-sangria">
           <span class="boton-plegar-hueco"></span>
@@ -85,8 +102,11 @@ function onCambiarResponsable(tarea, ev) {
             <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
           </select>
           <span class="titulo" :title="sub.titulo" @click="emit('abrir-bitacora', sub)">{{ sub.titulo }}</span>
+          <span v-if="sub.trabajando_ahora" class="marca-trabajando-ahora" title="Trabajando ahora">🔥</span>
         </span>
         <span class="botones">
+          <button v-if="sub.trabajando_ahora && esResponsablePropio(sub)" title="Soltar &quot;trabajando ahora&quot;" @click="pedirSoltar(sub)">⏸</button>
+          <button v-else-if="puedeMarcar(sub)" title="Marcar &quot;trabajando ahora&quot;" @click="pedirMarcar(sub)">▶</button>
           <button v-if="esPM" title="Editar" @click="emit('editar', sub)">✎</button>
           <button v-if="esPM" title="Borrar" @click="emit('borrar', sub)">🗑</button>
         </span>
@@ -159,6 +179,19 @@ function onCambiarResponsable(tarea, ev) {
    para distinguirse como "padre" de un vistazo. */
 .titulo.con-hijos {
   font-weight: 700;
+}
+.marca-trabajando-ahora {
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}
+.fila-tarea.trabajando-ahora {
+  background: #FFF7ED;
+  box-shadow: inset 3px 0 0 #F97316;
+}
+/* Las columnas fijas pintan su propio fondo (.sticky), así que sin esto el
+   resaltado de la fila marcada solo se vería en las columnas de días. */
+.fila-tarea.trabajando-ahora .sticky {
+  background: #FFF7ED;
 }
 .col-fecha {
   text-align: center;

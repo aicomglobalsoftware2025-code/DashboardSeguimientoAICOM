@@ -4,13 +4,18 @@ import { identidad, soloPM } from '../middleware/identidad.js';
 
 export const tareasRouter = Router();
 
-function idEstadoPendiente() {
-  const fila = db.prepare("SELECT id FROM estado WHERE nombre = 'Pendiente'").get();
+function idEstadoPorNombre(nombre) {
+  const fila = db.prepare('SELECT id FROM estado WHERE nombre = ?').get(nombre);
   return fila?.id ?? null;
 }
+function idEstadoPendiente() {
+  return idEstadoPorNombre('Pendiente');
+}
 
-// Lista fija en código (no catálogo editable), a propósito.
+// Listas fijas en código (no catálogos editables), a propósito.
 const TIPOS_AVANCE_VALIDOS = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
+const RESULTADOS_SOLTAR_VALIDOS = ['terminada', 'pausar', 'sigue'];
+const ESTADOS_PAUSA_VALIDOS = ['Pendiente', 'Stand By'];
 
 // Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
 // antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
@@ -38,6 +43,81 @@ tareasRouter.get('/por-vencer', identidad, (req, res) => {
     ORDER BY t.fin ASC
   `).all();
   res.json(filas);
+});
+
+// "Trabajando ahora": foco del día del usuario, distinto del estado En Curso
+// (que es planificación). Devuelve SIEMPRE las del usuario logueado — no hay
+// vista de "de todos" pedida, y las reglas de marcar/soltar son personales.
+tareasRouter.get('/trabajando-ahora', identidad, (req, res) => {
+  const filas = db.prepare(`
+    SELECT t.id, t.titulo, t.proyecto_id, p.nombre AS proyecto_nombre
+    FROM tarea t
+    JOIN proyecto p ON p.id = t.proyecto_id
+    WHERE t.responsable_id = ? AND t.trabajando_ahora = 1
+    ORDER BY t.id
+  `).all(req.usuario.id);
+  res.json(filas);
+});
+
+tareasRouter.post('/:id/marcar-trabajando', identidad, (req, res) => {
+  const tarea = db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id);
+  if (!tarea) return res.status(404).json({ error: 'Tarea no encontrada' });
+
+  if (tarea.responsable_id !== req.usuario.id) {
+    return res.status(403).json({ error: 'Solo el responsable de la tarea puede marcarla como "trabajando ahora".' });
+  }
+  const estadoTarea = db.prepare('SELECT nombre FROM estado WHERE id = ?').get(tarea.estado_id);
+  if (estadoTarea?.nombre !== 'En Curso') {
+    return res.status(400).json({ error: 'Solo se puede marcar una tarea en estado "En Curso".' });
+  }
+
+  if (tarea.trabajando_ahora) {
+    return res.json(tarea); // ya estaba marcada: no-op idempotente, no es error
+  }
+
+  // Máximo 2 por usuario: no se bloquea en seco, se informa cuáles tiene
+  // marcadas para que el frontend ofrezca soltar una primero.
+  const marcadas = db.prepare('SELECT id, titulo FROM tarea WHERE responsable_id = ? AND trabajando_ahora = 1').all(req.usuario.id);
+  if (marcadas.length >= 2) {
+    return res.status(409).json({
+      error: 'Ya tienes 2 tareas marcadas como "trabajando ahora". Suelta una antes de marcar otra.',
+      tareasMarcadas: marcadas,
+    });
+  }
+
+  db.prepare('UPDATE tarea SET trabajando_ahora = 1 WHERE id = ?').run(req.params.id);
+  res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));
+});
+
+// Flujo riguroso al soltar: qué pasó con la tarea decide su estado final.
+tareasRouter.post('/:id/soltar-trabajando', identidad, (req, res) => {
+  const tarea = db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id);
+  if (!tarea) return res.status(404).json({ error: 'Tarea no encontrada' });
+
+  if (tarea.responsable_id !== req.usuario.id) {
+    return res.status(403).json({ error: 'Solo el responsable de la tarea puede soltarla.' });
+  }
+  if (!tarea.trabajando_ahora) {
+    return res.status(400).json({ error: 'Esta tarea no está marcada como "trabajando ahora".' });
+  }
+
+  const { resultado, estadoPausa } = req.body;
+  if (!RESULTADOS_SOLTAR_VALIDOS.includes(resultado)) {
+    return res.status(400).json({ error: `resultado debe ser uno de: ${RESULTADOS_SOLTAR_VALIDOS.join(', ')}` });
+  }
+
+  let nuevoEstadoId = tarea.estado_id; // 'sigue': se queda En Curso tal cual
+  if (resultado === 'terminada') {
+    nuevoEstadoId = idEstadoPorNombre('Finalizado');
+  } else if (resultado === 'pausar') {
+    if (!ESTADOS_PAUSA_VALIDOS.includes(estadoPausa)) {
+      return res.status(400).json({ error: `estadoPausa debe ser uno de: ${ESTADOS_PAUSA_VALIDOS.join(', ')}` });
+    }
+    nuevoEstadoId = idEstadoPorNombre(estadoPausa);
+  }
+
+  db.prepare('UPDATE tarea SET trabajando_ahora = 0, estado_id = ? WHERE id = ?').run(nuevoEstadoId, req.params.id);
+  res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));
 });
 
 // Bitácora de avances de una tarea (feed tipo "daily"). Protegido con

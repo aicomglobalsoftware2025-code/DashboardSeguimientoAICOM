@@ -1,11 +1,12 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue';
+import { ref, computed, nextTick, watch } from 'vue';
 import ModalDialogo from './ModalDialogo.vue';
 import FilaTarea from './FilaTarea.vue';
 import DrawerBitacora from './DrawerBitacora.vue';
 import { api } from '../api.js';
 import { calcularRangoExtendido, generarColumnasTiempo, hoyISO, finDeMesActualISO, inicioDeMesActualISO, ventanaHoy } from '../fechas.js';
 import { useSesion } from '../composables/useSesion.js';
+import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 
 // Grid de Seguimiento reutilizable: lo usan tanto DetalleProyecto.vue (grupos
 // = sistemas de UN proyecto) como SistemaCronograma.vue (grupos = proyectos
@@ -198,6 +199,15 @@ const drawerBitacora = ref(null);
 function abrirBitacora(tarea) {
   drawerBitacora.value.abrir(tarea);
 }
+
+// Marcar/soltar "trabajando ahora" puede pasar dentro de este grid (botón en
+// la fila) o dentro del drawer de bitácora, y el modal que resuelve el
+// soltar es GLOBAL (uno solo, montado en AppLayout.vue) — así que este grid
+// no sabe de forma directa cuándo terminó. `version` sube en cada marcar o
+// soltar exitoso, sin importar desde dónde se disparó; con eso basta para
+// pedirle al padre que recargue, igual que cualquier otro cambio de tarea.
+const { version: versionTrabajandoAhora } = useTrabajandoAhora();
+watch(versionTrabajandoAhora, () => emit('cambio'));
 </script>
 
 <template>
@@ -347,7 +357,7 @@ function abrirBitacora(tarea) {
     </form>
   </ModalDialogo>
 
-  <DrawerBitacora ref="drawerBitacora" />
+  <DrawerBitacora ref="drawerBitacora" :estados="estados" />
 </template>
 
 <style scoped>

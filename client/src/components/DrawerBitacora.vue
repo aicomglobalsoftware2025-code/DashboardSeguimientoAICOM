@@ -1,14 +1,20 @@
 <script setup>
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { api } from '../api.js';
 import { hoyISO } from '../fechas.js';
 import { useSesion } from '../composables/useSesion.js';
 import { usePermisos } from '../composables/usePermisos.js';
+import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 
 // Bitácora de avances de una tarea: panel lateral (no modal centrado) para
 // no tapar el cronograma mientras está abierto.
+const props = defineProps({
+  estados: { type: Array, default: () => [] }, // para saber si la tarea abierta está "En Curso"
+});
+
 const { usuario } = useSesion();
 const { esPM } = usePermisos();
+const { pedirMarcar, pedirSoltar, ultimaTareaActualizada } = useTrabajandoAhora();
 
 // Lista fija (no catálogo editable, a propósito): colores según lo pedido,
 // pensados para que Bloqueo/Riesgo resalten frente a Avance/Nota.
@@ -37,6 +43,21 @@ const editandoId = ref(null);
 const textoEdicion = ref('');
 const fechaEdicion = ref('');
 const tipoEdicion = ref('Avance');
+
+// Si el modal global (montado en AppLayout.vue) resuelve un marcar/soltar de
+// ESTA misma tarea, refleja el cambio en la copia local sin esperar a que el
+// grid de fondo recargue por su cuenta.
+watch(ultimaTareaActualizada, (t) => {
+  if (t && tarea.value && t.id === tarea.value.id) tarea.value = t;
+});
+
+function esResponsablePropio() {
+  return tarea.value?.responsable_id === usuario.value?.id;
+}
+function puedeMarcar() {
+  return esResponsablePropio() && !tarea.value?.trabajando_ahora
+    && props.estados.find((e) => e.id === tarea.value?.estado_id)?.nombre === 'En Curso';
+}
 
 async function cargar() {
   cargando.value = true;
@@ -126,6 +147,12 @@ async function borrar(avance) {
         <button @click="cerrar" aria-label="Cerrar">✕</button>
       </header>
 
+      <div v-if="tarea?.trabajando_ahora || puedeMarcar()" class="fila-trabajando-ahora">
+        <span v-if="tarea.trabajando_ahora" class="marca-trabajando-ahora">🔥 Trabajando ahora</span>
+        <button v-if="tarea.trabajando_ahora && esResponsablePropio()" @click="pedirSoltar(tarea)">⏸ Soltar</button>
+        <button v-else-if="puedeMarcar()" @click="pedirMarcar(tarea)">▶ Marcar "trabajando ahora"</button>
+      </div>
+
       <div class="cuerpo">
         <form class="form-nuevo" @submit.prevent="agregar">
           <textarea v-model="nuevoTexto" placeholder="Escribe un avance..." rows="2" required></textarea>
@@ -206,6 +233,18 @@ header h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.fila-trabajando-ahora {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 1rem;
+  background: #FFF7ED;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.marca-trabajando-ahora {
+  font-weight: 600;
 }
 .cuerpo {
   padding: 1rem;

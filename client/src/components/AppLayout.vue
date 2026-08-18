@@ -1,9 +1,12 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import FormularioProyecto from './FormularioProyecto.vue';
+import BannerTrabajandoAhora from './BannerTrabajandoAhora.vue';
+import ModalTrabajandoAhora from './ModalTrabajandoAhora.vue';
 import { useSesion } from '../composables/useSesion.js';
 import { usePermisos } from '../composables/usePermisos.js';
+import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 
 const { esPM } = usePermisos();
 
@@ -40,8 +43,15 @@ function onProyectoCreado() {
 const { usuario, cerrarSesion } = useSesion();
 function salir() {
   cerrarSesion();
+  limpiarTrabajandoAhora();
   router.push({ name: 'login' });
 }
+
+// AppLayout solo se monta con sesión iniciada (ver App.vue), así que este es
+// el punto correcto para cargar la marca de "trabajando ahora" una vez por
+// sesión; los propios marcar/soltar la refrescan después.
+const { cargar: cargarTrabajandoAhora, limpiar: limpiarTrabajandoAhora } = useTrabajandoAhora();
+onMounted(cargarTrabajandoAhora);
 </script>
 
 <template>
@@ -77,10 +87,12 @@ function salir() {
     </aside>
 
     <main class="contenido">
+      <BannerTrabajandoAhora />
       <router-view />
     </main>
 
     <FormularioProyecto ref="formularioRef" @creado="onProyectoCreado" />
+    <ModalTrabajandoAhora />
   </div>
 </template>
 

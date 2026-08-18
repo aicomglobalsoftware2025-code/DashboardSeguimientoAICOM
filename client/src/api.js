@@ -33,10 +33,15 @@ async function peticion(ruta, opciones = {}) {
   if (!res.ok) {
     // 403 siempre debe verse claro para el usuario, nunca fallar en
     // silencio — se usa el mensaje del backend si vino, si no uno genérico.
-    if (res.status === 403) {
-      throw new Error(cuerpo?.error || 'No tienes permiso para esta acción.');
-    }
-    throw new Error(cuerpo?.error || `Error ${res.status}`);
+    const mensaje = res.status === 403
+      ? (cuerpo?.error || 'No tienes permiso para esta acción.')
+      : (cuerpo?.error || `Error ${res.status}`);
+    const error = new Error(mensaje);
+    // Algunos endpoints (ej. marcar-trabajando con 409) mandan datos extra
+    // en el cuerpo del error, útiles para que el frontend decida qué hacer
+    // en vez de solo mostrar el mensaje.
+    error.cuerpo = cuerpo;
+    throw error;
   }
   return cuerpo;
 }
@@ -65,6 +70,10 @@ export const api = {
     borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
     jiraKeysUsados: () => peticion('/tareas/jira-keys'),
     porVencer: () => peticion('/tareas/por-vencer'),
+    trabajandoAhora: () => peticion('/tareas/trabajando-ahora'),
+    marcarTrabajando: (id) => peticion(`/tareas/${id}/marcar-trabajando`, { method: 'POST' }),
+    soltarTrabajando: (id, resultado, estadoPausa) =>
+      peticion(`/tareas/${id}/soltar-trabajando`, { method: 'POST', body: JSON.stringify({ resultado, estadoPausa }) }),
   },
 
   jira: {
