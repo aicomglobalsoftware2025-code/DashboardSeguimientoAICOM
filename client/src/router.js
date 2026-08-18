@@ -3,6 +3,7 @@ import ListaSistemas from './views/ListaSistemas.vue';
 import DetalleSistema from './views/DetalleSistema.vue';
 import SistemaCronograma from './views/SistemaCronograma.vue';
 import DetalleProyecto from './views/DetalleProyecto.vue';
+import PorVencer from './views/PorVencer.vue';
 import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
 import Login from './views/Login.vue';
@@ -16,6 +17,7 @@ export const router = createRouter({
     { path: '/sistemas/:id', name: 'detalle-sistema', component: DetalleSistema, props: true },
     { path: '/sistemas/:id/cronograma', name: 'sistema-cronograma', component: SistemaCronograma, props: true },
     { path: '/proyectos/:id', name: 'detalle-proyecto', component: DetalleProyecto, props: true },
+    { path: '/por-vencer', name: 'por-vencer', component: PorVencer },
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
   ],

@@ -19,6 +19,27 @@ tareasRouter.get('/jira-keys', (req, res) => {
   res.json(filas.map((f) => f.jira_key));
 });
 
+// Pantalla "Por vencer": todas las tareas con fecha fin (sin fin no pueden
+// vencer), excluyendo Finalizado. El semáforo (vencida/por vencer/a tiempo)
+// se calcula en el frontend contra la fecha de HOY del navegador, igual que
+// la marca de "hoy" del cronograma — aquí solo se entregan los datos crudos.
+tareasRouter.get('/por-vencer', identidad, (req, res) => {
+  const filas = db.prepare(`
+    SELECT
+      t.id, t.titulo, t.fin, t.proyecto_id, t.responsable_id,
+      p.nombre AS proyecto_nombre,
+      r.nombre AS responsable_nombre, r.color AS responsable_color,
+      e.nombre AS estado_nombre, e.color AS estado_color
+    FROM tarea t
+    JOIN proyecto p ON p.id = t.proyecto_id
+    LEFT JOIN responsable r ON r.id = t.responsable_id
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.fin IS NOT NULL AND e.nombre != 'Finalizado'
+    ORDER BY t.fin ASC
+  `).all();
+  res.json(filas);
+});
+
 // Bitácora de avances de una tarea (feed tipo "daily"). Protegido con
 // identidad: hace falta saber quién pide/escribe para aplicar el permiso
 // autor-o-PM en editar/borrar (ver server/routes/avances.js).

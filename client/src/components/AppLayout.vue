@@ -57,7 +57,8 @@ function salir() {
       <nav v-if="!colapsado" class="nav-sidebar">
         <div class="seccion-menu">
           <h3>Seguimiento de Proyectos</h3>
-          <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento }">Inicio</router-link>
+          <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento && route.path === '/' }">Inicio</router-link>
+          <router-link to="/por-vencer" class="enlace-menu">Por vencer</router-link>
         </div>
 
         <!-- Paso 4: solo PM administra (ver usePermisos.js / esPM). -->
