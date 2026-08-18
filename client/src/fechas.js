@@ -67,6 +67,23 @@ export function ventanaHoy(diasHaciaAtras = 14, diasHaciaAdelante = 14) {
   return { inicio: iso(inicio), fin: iso(fin) };
 }
 
+// Lunes a viernes de la semana actual, en hora LOCAL (a propósito, igual
+// que hoyISO/finDeMesActualISO): esto arranca de `new Date()` fresco, no de
+// un ISO ya fijo que estemos parseando, así que no aplica el criterio UTC
+// del resto del archivo (ese es para el eje de tiempo del grid).
+export function semanaActualISO() {
+  const hoy = new Date();
+  const dow = hoy.getDay(); // 0=domingo..6=sábado
+  const diasDesdeElLunes = (dow + 6) % 7; // domingo(0) -> 6, lunes(1) -> 0, etc.
+  const lunes = new Date(hoy);
+  lunes.setDate(lunes.getDate() - diasDesdeElLunes);
+  const viernes = new Date(lunes);
+  viernes.setDate(viernes.getDate() + 4);
+
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { inicio: iso(lunes), fin: iso(viernes) };
+}
+
 function sumarDias(date, n) {
   const copia = new Date(date);
   copia.setUTCDate(copia.getUTCDate() + n);

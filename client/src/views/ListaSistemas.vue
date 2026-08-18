@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import FormularioProyecto from '../components/FormularioProyecto.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
+import ModalGenerarResumen from '../components/ModalGenerarResumen.vue';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -14,6 +15,7 @@ const proyectos = ref([]); // cada uno trae sistemaIds: [] (ver server/routes/pr
 const cargando = ref(true);
 const error = ref(null);
 const formularioRef = ref(null);
+const modalResumenRef = ref(null);
 
 onMounted(async () => {
   try {
@@ -86,6 +88,7 @@ function abrirProyecto(id) {
               <option value="inactivos">Solo inactivos</option>
             </select>
           </label>
+          <button class="primario" @click="modalResumenRef.abrir()">📋 Generar resumen</button>
           <button v-if="esPM" class="primario" @click="formularioRef.abrir()">+ Crear proyecto</button>
         </div>
       </div>
@@ -123,6 +126,7 @@ function abrirProyecto(id) {
       </div>
 
       <FormularioProyecto ref="formularioRef" @creado="onProyectoCreado" />
+      <ModalGenerarResumen ref="modalResumenRef" :proyectos="proyectos" :sistemas="sistemas" />
     </template>
   </section>
 </template>

@@ -12,6 +12,47 @@ function puedeEditar(avance, usuario) {
   return avance.autor_id === usuario.id || usuario.rol === 'PM';
 }
 
+const ALCANCES_VALIDOS = ['todos', 'proyecto', 'sistema'];
+
+// Fase 2: datos crudos para el botón "Generar resumen" (el texto final se
+// arma en el frontend, igual que el semáforo de "Por vencer"). Protegido
+// solo con identidad — cualquier usuario logueado puede generar un resumen,
+// no es una vista exclusiva de PM.
+avancesRouter.get('/resumen', identidad, (req, res) => {
+  const { desde, hasta, alcance, proyectoId, sistemaId } = req.query;
+
+  if (!desde || !hasta) return res.status(400).json({ error: 'desde y hasta son obligatorios' });
+  if (!ALCANCES_VALIDOS.includes(alcance)) {
+    return res.status(400).json({ error: `alcance debe ser uno de: ${ALCANCES_VALIDOS.join(', ')}` });
+  }
+  if (alcance === 'proyecto' && !proyectoId) return res.status(400).json({ error: 'proyectoId es obligatorio para alcance=proyecto' });
+  if (alcance === 'sistema' && !sistemaId) return res.status(400).json({ error: 'sistemaId es obligatorio para alcance=sistema' });
+
+  let filtroExtra = '';
+  const params = [desde, hasta];
+  if (alcance === 'proyecto') {
+    filtroExtra = 'AND t.proyecto_id = ?';
+    params.push(proyectoId);
+  } else if (alcance === 'sistema') {
+    // Mismo criterio que el cronograma unificado de sistema (sistemasRouter):
+    // tarea.sistema_id ya identifica el sistema sin necesidad de otro JOIN.
+    filtroExtra = 'AND t.sistema_id = ?';
+    params.push(sistemaId);
+  }
+
+  const filas = db.prepare(`
+    SELECT a.fecha, a.texto, a.tipo, t.titulo AS tarea_titulo, p.nombre AS proyecto_nombre, r.nombre AS autor_nombre
+    FROM avance a
+    JOIN tarea t ON t.id = a.tarea_id
+    JOIN proyecto p ON p.id = t.proyecto_id
+    JOIN responsable r ON r.id = a.autor_id
+    WHERE a.fecha BETWEEN ? AND ? ${filtroExtra}
+    ORDER BY p.nombre, t.titulo, a.fecha, a.id
+  `).all(...params);
+
+  res.json(filas);
+});
+
 avancesRouter.put('/:id', identidad, (req, res) => {
   const existente = db.prepare('SELECT * FROM avance WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Avance no encontrado' });
