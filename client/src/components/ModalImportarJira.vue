@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import ModalDialogo from './ModalDialogo.vue';
 import { api } from '../api.js';
+import { mapearEstadoJira } from '../mapeoEstadoJira.js';
 
 // Fase 1 - parte 2: busca issues pendientes de un responsable en Jira y crea
 // una tarea por cada uno seleccionado. Reutiliza los endpoints que ya
@@ -11,6 +12,7 @@ const props = defineProps({
   proyectoId: { type: [Number, String], required: true },
   sistemas: { type: Array, required: true }, // sistemas vinculados a este proyecto
   responsables: { type: Array, required: true },
+  estados: { type: Array, required: true }, // catálogo de estados de tarea, para mapear el estado de Jira
 });
 const emit = defineEmits(['importado']);
 
@@ -82,12 +84,19 @@ async function importar() {
   const fallidas = [];
   for (const issue of aImportar) {
     try {
+      // Mapea el estado de Jira al catálogo interno; si el nombre resultante
+      // no existe en este catálogo (ej. alguien lo renombró), se omite
+      // estado_id y el backend aplica su propio default — nunca truena.
+      const nombreEstado = mapearEstadoJira(issue.estado);
+      const estado = props.estados.find((e) => e.nombre === nombreEstado);
+
       await api.tareas.crear({
         proyecto_id: props.proyectoId,
         sistema_id: sistemaId.value,
         titulo: issue.titulo,
         jira_key: issue.jira_key,
         responsable_id: responsable.id,
+        estado_id: estado?.id,
       });
       creadas += 1;
     } catch (e) {

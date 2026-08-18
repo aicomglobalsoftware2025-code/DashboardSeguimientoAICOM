@@ -173,6 +173,7 @@ async function guardarProyecto() {
       :proyecto-id="proyecto.id"
       :sistemas="sistemasDelProyecto"
       :responsables="responsables"
+      :estados="estados"
       @importado="cargar"
     />
   </section>
