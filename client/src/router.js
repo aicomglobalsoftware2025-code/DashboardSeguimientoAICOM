@@ -6,6 +6,7 @@ import DetalleProyecto from './views/DetalleProyecto.vue';
 import PorVencer from './views/PorVencer.vue';
 import Equipo from './views/Equipo.vue';
 import MiDia from './views/MiDia.vue';
+import TableroDailies from './views/TableroDailies.vue';
 import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
 import Login from './views/Login.vue';
@@ -22,6 +23,7 @@ export const router = createRouter({
     { path: '/por-vencer', name: 'por-vencer', component: PorVencer },
     { path: '/equipo', name: 'equipo', component: Equipo },
     { path: '/mi-dia', name: 'mi-dia', component: MiDia },
+    { path: '/dailies', name: 'dailies', component: TableroDailies },
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
   ],

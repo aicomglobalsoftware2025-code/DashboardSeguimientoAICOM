@@ -3,18 +3,14 @@ import { ref } from 'vue';
 import ModalDialogo from './ModalDialogo.vue';
 import { api } from '../api.js';
 import { hoyISO, ultimoDiaLaborableISO } from '../fechas.js';
+import { armarDaily } from '../dailyEquipo.js';
 
 // Daily formato Scrum (Slack) por ESTADO de la tarea, no por avances — se
 // arma a partir de GET /api/tareas/mi-daily. Dos bloques (PROYECTOS / TAREAS
 // libres, según es_libre), cada uno con las mismas 4 secciones fijas, todas
-// siempre visibles aunque estén vacías.
-const SECCIONES = [
-  { titulo: 'Iniciades', estados: ['En Curso'] },
-  { titulo: 'Finalitzades', estados: ['Finalizado'] },
-  { titulo: 'Previsió', estados: ['Pendiente'] },
-  { titulo: 'En espera', estados: ['Stand By', 'Pruebas'] },
-];
-
+// siempre visibles aunque estén vacías. El agrupamiento en sí (qué estado
+// cae en qué sección) vive en dailyEquipo.js, compartido con el Tablero de
+// Dailies — aquí solo se da formato de texto Slack a ese resultado.
 const mostrar = ref(false);
 const cargando = ref(false);
 const error = ref(null);
@@ -25,24 +21,24 @@ function lineaTarea(t) {
   return t.jira_key ? `${t.jira_key} - ${t.titulo}` : t.titulo;
 }
 
-function construirBloque(titulo, tareas, lineas) {
+function construirBloqueTexto(titulo, secciones, lineas) {
   lineas.push('', `═══ ${titulo} ═══`);
-  for (const seccion of SECCIONES) {
+  for (const seccion of secciones) {
     lineas.push('');
     lineas.push(`*${seccion.titulo}*`);
-    const deLaSeccion = tareas.filter((t) => seccion.estados.includes(t.estado_nombre));
-    if (deLaSeccion.length === 0) {
+    if (seccion.tareas.length === 0) {
       lineas.push('-');
     } else {
-      for (const t of deLaSeccion) lineas.push(`- ${lineaTarea(t)}`);
+      for (const t of seccion.tareas) lineas.push(`- ${lineaTarea(t)}`);
     }
   }
 }
 
 function construirTexto(tareas) {
+  const daily = armarDaily(tareas);
   const lineas = ['================', `Daily ${hoyISO()}`, '================'];
-  construirBloque('PROYECTOS', tareas.filter((t) => !t.es_libre), lineas);
-  construirBloque('TAREAS', tareas.filter((t) => t.es_libre), lineas);
+  construirBloqueTexto('PROYECTOS', daily.proyectos, lineas);
+  construirBloqueTexto('TAREAS', daily.libres, lineas);
   return lineas.join('\n');
 }
 

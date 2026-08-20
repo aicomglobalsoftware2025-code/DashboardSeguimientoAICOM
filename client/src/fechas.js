@@ -53,17 +53,24 @@ export function inicioDeMesActualISO() {
   return `${d.getFullYear()}-${m}-01`;
 }
 
-// Para el reporte "Generar mi daily": el día laborable anterior a hoy, en
-// hora local. Si hoy es lunes, retrocede al viernes (cubre el fin de
-// semana); cualquier otro día laborable, simplemente el día anterior.
-export function ultimoDiaLaborableISO() {
-  const d = new Date();
-  const dow = d.getDay(); // 0=domingo..6=sábado
+// Día laborable anterior a una fecha ISO cualquiera: si esa fecha es lunes,
+// retrocede al viernes (cubre el fin de semana); cualquier otro día,
+// simplemente el día anterior. Generalización de ultimoDiaLaborableISO (que
+// era solo "anterior a HOY") para el Tablero de Dailies, que necesita el
+// mismo corte pero para fechas pasadas elegidas por el usuario. Va por UTC
+// (como el resto del archivo, no como ultimoDiaLaborableISO): una vez que ya
+// se tiene la fecha ISO fija, el día de la semana que le corresponde es un
+// hecho de calendario, no depende de husos horarios.
+export function ultimoDiaLaborableAntesDe(iso) {
+  const d = parsear(iso);
+  const dow = d.getUTCDay(); // 0=domingo..6=sábado
   const diasAtras = dow === 1 ? 3 : 1; // lunes -> viernes; resto -> ayer
-  d.setDate(d.getDate() - diasAtras);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const dia = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${dia}`;
+  return formatear(sumarDias(d, -diasAtras));
+}
+
+// Para el reporte "Generar mi daily": el día laborable anterior a HOY.
+export function ultimoDiaLaborableISO() {
+  return ultimoDiaLaborableAntesDe(hoyISO());
 }
 
 // Ventana móvil por defecto de la Vista de Seguimiento: hoy -14 / hoy +14
@@ -232,4 +239,19 @@ export function rangoVisibleBarra(dias, tarea) {
   if (inicioIdx === -1 || finIdx === -1 || finIdx < inicioIdx) return null;
 
   return { inicio: inicioIdx, largo: finIdx - inicioIdx + 1 };
+}
+
+// Fechas L-V dentro de [desdeISO, hastaISO] (inclusive), para el selector de
+// rango del Tablero de Dailies: cada día laborable del rango se consulta y
+// se muestra por separado, nunca mezclado.
+export function diasLaborablesEnRango(desdeISO, hastaISO) {
+  const dias = [];
+  let cursor = parsear(desdeISO);
+  const fin = parsear(hastaISO);
+  while (cursor <= fin) {
+    const dow = cursor.getUTCDay();
+    if (dow >= 1 && dow <= 5) dias.push(formatear(cursor));
+    cursor = sumarDias(cursor, 1);
+  }
+  return dias;
 }

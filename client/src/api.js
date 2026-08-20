@@ -71,6 +71,7 @@ export const api = {
     jiraImportadas: () => peticion('/tareas/jira-importadas'),
     miDia: () => peticion('/tareas/mi-dia'),
     miDaily: (desde) => peticion(`/tareas/mi-daily?desde=${encodeURIComponent(desde)}`),
+    dailyEquipo: (desde) => peticion(`/tareas/daily-equipo?desde=${encodeURIComponent(desde)}`),
     misLibres: () => peticion('/tareas/mis-libres'),
     porVencer: () => peticion('/tareas/por-vencer'),
     trabajandoAhora: () => peticion('/tareas/trabajando-ahora'),

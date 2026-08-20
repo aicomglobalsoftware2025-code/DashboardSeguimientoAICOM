@@ -54,11 +54,20 @@ tareasRouter.get('/mi-dia', identidad, (req, res) => {
   res.json(resultado);
 });
 
-// "Generar mi daily": tareas del usuario logueado para las 4 secciones del
-// reporte Scrum (por ESTADO actual, no por avances). Finalizado se filtra
-// además por estado_cambiado_en >= ?desde (el último día laborable, que
-// calcula el frontend) para no arrastrar cerradas históricas; las demás
-// secciones van sin filtro de fecha. El frontend agrupa por estado_nombre.
+// Condición compartida por /mi-daily y /daily-equipo: qué tareas entran al
+// daily (por ESTADO actual, no por avances). Finalizado se filtra además por
+// estado_cambiado_en >= ?desde (el último día laborable, que calcula el
+// frontend) para no arrastrar cerradas históricas; las demás secciones van
+// sin filtro de fecha. El frontend agrupa por estado_nombre (ver
+// client/src/dailyEquipo.js — misma lógica de agrupamiento para ambos).
+const CONDICION_DAILY = `
+  (
+    e.nombre IN ('En Curso', 'Pendiente', 'Stand By', 'Pruebas')
+    OR (e.nombre = 'Finalizado' AND t.estado_cambiado_en >= ?)
+  )
+`;
+
+// "Generar mi daily": tareas del usuario logueado.
 tareasRouter.get('/mi-daily', identidad, (req, res) => {
   const { desde } = req.query;
   if (!desde) return res.status(400).json({ error: 'desde es obligatorio (YYYY-MM-DD)' });
@@ -67,13 +76,28 @@ tareasRouter.get('/mi-daily', identidad, (req, res) => {
     SELECT t.jira_key, t.titulo, t.es_libre, e.nombre AS estado_nombre
     FROM tarea t
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.responsable_id = ?
-      AND (
-        e.nombre IN ('En Curso', 'Pendiente', 'Stand By', 'Pruebas')
-        OR (e.nombre = 'Finalizado' AND t.estado_cambiado_en >= ?)
-      )
+    WHERE t.responsable_id = ? AND ${CONDICION_DAILY}
     ORDER BY t.titulo
   `).all(req.usuario.id, desde);
+
+  res.json(tareas);
+});
+
+// "Tablero de Dailies": la MISMA condición de arriba, pero para TODOS los
+// responsables a la vez (sin filtrar por usuario) — es transparencia de
+// equipo a propósito, no un dato sensible por persona, así que solo exige
+// estar logueado (sin soloPM). El frontend agrupa por responsable_id.
+tareasRouter.get('/daily-equipo', identidad, (req, res) => {
+  const { desde } = req.query;
+  if (!desde) return res.status(400).json({ error: 'desde es obligatorio (YYYY-MM-DD)' });
+
+  const tareas = db.prepare(`
+    SELECT t.responsable_id, t.jira_key, t.titulo, t.es_libre, e.nombre AS estado_nombre
+    FROM tarea t
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.responsable_id IS NOT NULL AND ${CONDICION_DAILY}
+    ORDER BY t.responsable_id, t.titulo
+  `).all(desde);
 
   res.json(tareas);
 });
