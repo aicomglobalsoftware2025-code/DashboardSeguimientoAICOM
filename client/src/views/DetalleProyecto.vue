@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import ModalDialogo from '../components/ModalDialogo.vue';
 import GridSeguimiento from '../components/GridSeguimiento.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
-import ModalImportarJira from '../components/ModalImportarJira.vue';
+import ModalSincronizarJira from '../components/ModalSincronizarJira.vue';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -59,12 +59,12 @@ const responsableDelProyecto = computed(() =>
 // Los sistemas vinculados a este proyecto salen de los mismos grupos que ya
 // usa el grid — cada grupo ES un sistema vinculado (tabla proyecto_sistema).
 // Un proyecto "sin sistema" arma un grupo con sistema:null (ver
-// proyectos.js) — se filtra para que ModalImportarJira reciba [] y no [null].
+// proyectos.js) — se filtra para que ModalSincronizarJira reciba [] y no [null].
 const sistemasDelProyecto = computed(() =>
   proyecto.value ? proyecto.value.tareasPorSistema.map((g) => g.sistema).filter(Boolean) : []
 );
 
-const modalImportarJira = ref(null);
+const modalSincronizarJira = ref(null);
 
 // --- Editar proyecto (nombre + fechas base del eje + responsable) ---
 const mostrarModalProyecto = ref(false);
@@ -116,7 +116,7 @@ async function guardarProyecto() {
           {{ proyecto.inicio ?? '—' }} → {{ proyecto.fin ?? '—' }}
         </span>
         <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
-        <button @click="modalImportarJira.abrir()">⬇ Importar de Jira</button>
+        <button @click="modalSincronizarJira.abrir()">⇄ Sincronizar con Jira</button>
         <button v-if="esPM" @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
@@ -172,13 +172,13 @@ async function guardarProyecto() {
       </form>
     </ModalDialogo>
 
-    <ModalImportarJira
-      ref="modalImportarJira"
+    <ModalSincronizarJira
+      ref="modalSincronizarJira"
       :proyecto-id="proyecto.id"
       :sistemas="sistemasDelProyecto"
       :responsables="responsables"
       :estados="estados"
-      @importado="cargar"
+      @sincronizado="cargar"
     />
   </section>
 

@@ -30,54 +30,52 @@ frontend moderno.
 
 ---
 
-## Roles y permisos (IMPLEMENTADO — Paso 4)
+## Roles y permisos (IMPLEMENTADO)
 
 Dos roles, definidos en el catálogo de responsables (`responsable.rol`):
 **PM** y **RESPONSABLE**.
 
 ### Login por correo, sin contraseña
-- Pantalla de login que pide el **correo**; se valida contra el catálogo
-  `responsable`. Si no existe → mensaje "Correo no registrado, contacta al PM" y
-  no deja entrar.
+- Pantalla de login (`Login.vue`) que pide el **correo**; se valida contra el
+  catálogo `responsable`. Si no existe → mensaje "Correo no registrado, contacta
+  al PM" y no deja entrar.
 - **Sesión recordada** en el navegador (localStorage): al reabrir entra directo;
-  las rutas protegidas redirigen a /login si no hay sesión; entrar a /login ya
+  rutas protegidas redirigen a /login si no hay sesión; entrar a /login ya
   logueado redirige a Inicio.
-- El menú lateral muestra el usuario logueado y un botón **"Salir"** (limpia
-  sesión y vuelve a login).
-- Estado de sesión global (composable/store) con el usuario actual y su rol,
-  legible desde cualquier componente. Chequeo de rol centralizado (ej. `esPM`).
-- (Nombre del componente de login: confirmar nombre real en el repo.)
+- El menú lateral muestra el usuario logueado y botón **"Salir"**.
+- Estado de sesión global (composable/store) con usuario actual y rol; chequeo de
+  rol centralizado (ej. `esPM`).
 
 ### Matriz de permisos (aplicada en FRONTEND + BACKEND)
 **Solo PM puede:**
 - Editar **fechas** de tarea (`inicio`/`fin`), incluido el arrastre de barras.
-- **Editar** tarea: `titulo` y `responsable_id`.
-- **Eliminar** tarea.
+- **Editar** tarea de proyecto: `titulo` y `responsable_id`.
+- **Eliminar** tarea de proyecto.
 - Crear / editar / eliminar **proyecto**.
 - Administrar catálogos **estado** y **responsable**.
-- Ver la sección **Administración** del menú lateral.
+- Ver la sección **Administración** del menú lateral y la vista **Equipo**.
 
 **RESPONSABLE (y PM) pueden:**
 - **Crear** tarea.
 - Cambiar el **estado** de una tarea (`estado_id`).
-- Registrar **avances**/comentarios (ver "Bitácora de avances").
+- Registrar **avances**/comentarios.
+- **Excepción tareas libres:** el dueño (responsable) de una tarea libre puede
+  editar su propio título y borrarla sin ser PM.
 
-Nota sobre el PUT de tarea: es una ruta que sirve para varios campos. El backend
-permite a RESPONSABLE cambiar `estado_id`, pero rechaza (403) si intenta cambiar
-`titulo`, `responsable_id`, `inicio` o `fin` (esos son solo PM).
+Nota sobre el PUT de tarea: ruta multiuso. El backend permite a RESPONSABLE
+cambiar `estado_id`, pero rechaza (403) si intenta cambiar `titulo`,
+`responsable_id`, `inicio` o `fin` (solo PM) — salvo la excepción de tarea libre.
 
 ### Seguridad de backend — control de acceso interno (decisión consciente)
 - El frontend envía la identidad del usuario en cada petición mediante una
-  **cabecera HTTP** (confirmar nombre real, p. ej. `X-Usuario-Correo`). Un
-  **middleware** la resuelve contra `responsable`, obtiene el rol y lo deja en
-  `req.usuario`. Sin usuario válido → 401. Operación no permitida para el rol → 403.
-- Esto es **control de acceso para un equipo interno de confianza**, NO seguridad
-  contra atacantes: al no haber contraseña, la cabecera puede falsificarse. Es una
-  decisión consciente, coherente con el login sin contraseña, y suficiente para el
-  contexto (herramienta interna, ~19 personas, sin datos sensibles; reemplaza un
-  Excel que no tenía ninguna seguridad).
+  **cabecera HTTP**. Un **middleware** la resuelve contra `responsable`, obtiene
+  el rol y lo deja en `req.usuario`. Sin usuario válido → 401. Operación no
+  permitida para el rol → 403.
+- Es **control de acceso para equipo interno de confianza**, NO seguridad contra
+  atacantes: sin contraseña, la cabecera puede falsificarse. Decisión consciente,
+  suficiente para el contexto (interna, ~19 personas, sin datos sensibles).
 - **Reforzar** (contraseña/token real) SOLO si la app se expone fuera de la red
-  interna, crece mucho, o pasa a manejar datos sensibles.
+  interna, crece mucho, o maneja datos sensibles.
 
 ---
 
@@ -86,11 +84,10 @@ permite a RESPONSABLE cambiar `estado_id`, pero rechaza (403) si intenta cambiar
 - **Frontend:** Vue 3 + Vite. **Siempre Composition API con `<script setup>`.**
 - **Backend:** Node.js + Express (API REST).
 - **Base de datos:** SQLite (`server/db.sqlite`) con `better-sqlite3`.
-- **Integración:** Jira Cloud REST API v3 (Fase 1, ver sección). Windows, VS Code, Node v24.
+- **Integración:** Jira Cloud REST API v3 (ver Fase 1). Windows, VS Code, Node v24.
 - **Puertos:** backend `http://localhost:3001`, frontend (Vite) `http://localhost:5173`.
-- **Secretos:** credenciales de Jira en `.env` (NO en el repo; `.env` está en
-  `.gitignore`, hay `.env.example` de plantilla). Node 24 lee `.env` y usa `fetch`
-  de forma nativa — sin dependencias extra para esto.
+- **Secretos:** credenciales de Jira en `.env` (NO en el repo; en `.gitignore`;
+  hay `.env.example`). Node 24 lee `.env` y usa `fetch` nativo — sin dependencias extra.
 
 ### Convenciones de código
 - Vue: exclusivamente Composition API + `<script setup>`. Nada de Options API.
@@ -105,28 +102,41 @@ permite a RESPONSABLE cambiar `estado_id`, pero rechaza (403) si intenta cambiar
 ```
 seguimiento/
   CLAUDE.md
-  .env                  <- credenciales Jira (NO en repo)
-  .env.example          <- plantilla de claves
-  package.json          <- levanta client + server (concurrently)
+  .env / .env.example
+  package.json
   server/
     index.js
-    db.js               <- conexión + tablas
+    db.js               <- conexión + tablas + migraciones
     seed.js
-    routes/             <- una ruta por recurso; middleware de identidad/rol; ruta jira
+    routes/             <- tareas.js, avances.js, proyectos.js, sistemas.js,
+                           responsables.js, estados.js, jira.js, auth/identidad...
   client/
     src/
+      router.js
+      api.js            <- todas las llamadas envían la cabecera de identidad
+      fechas.js         <- helpers de rango/ventana de tiempo
+      composables/      <- sesión/usuario actual, chequeo de rol
       components/
-        AppLayout.vue         <- layout con menú lateral "PROYECTOS AICOM" (colapsable) + usuario/Salir
-        GridSeguimiento.vue   <- grid de cronograma REUTILIZABLE (ver nota abajo)
+        AppLayout.vue         <- menú lateral "PROYECTOS AICOM" (colapsable) + usuario/Salir
+                                 monta global: BannerTrabajandoAhora, BannerMiDia, ModalTrabajandoAhora
+        GridSeguimiento.vue   <- grid de cronograma REUTILIZABLE
         FilaTarea.vue
         CeldaBarra.vue
+        BannerMiDia.vue
+        BannerTrabajandoAhora.vue
+        ModalMiDaily.vue
+        ModalTrabajandoAhora.vue
+        ModalGenerarResumen.vue
+        ModalDialogo.vue
       views/
         ListaSistemas.vue     <- Inicio: 3 zonas + filtro de estado + "Crear proyecto"
         DetalleProyecto.vue   <- cronograma de UN proyecto (usa GridSeguimiento)
         DetalleSistema.vue    <- lista de proyectos del sistema + botón cronograma
-      composables/            <- incluye sesión/usuario actual y chequeo de rol
-      fechas.js               <- helpers de rango/ventana de tiempo
-      api.js                  <- todas las llamadas envían la cabecera de identidad
+        SistemaCronograma.vue <- cronograma unificado del sistema
+        PorVencer.vue         <- lista de tareas por vencer (semáforo)
+        MiDia.vue             <- vista personal: avances rápidos + tareas libres + daily
+        Equipo.vue            <- tablero por recurso (solo PM)
+        AdminEstados.vue / AdminResponsables.vue / Login.vue
 ```
 
 ---
@@ -136,205 +146,300 @@ seguimiento/
 **sistema**: `id`, `nombre`, `orden`
 
 **proyecto**: `id`, `nombre`, `inicio` (ISO), `fin` (ISO), `orden`, `responsable_id`
-(FK nullable a responsable), `estado` (`Activo` | `Inactivo` | `Finalizado`)
-- `inicio`/`fin` los define el PM y marcan el rango base del cronograma.
-- `responsable_id`: responsable del proyecto (opcional); chip de color junto al nombre.
-- `estado`: **columna explícita y manual** (no derivada). Un proyecto nuevo nace
-  siempre en `Activo` (el POST ignora cualquier estado que le manden). El estado
-  se cambia solo desde "Editar proyecto"; el PUT lo valida contra los 3 valores.
-  - `Activo` = en gestión, visible en el listado.
-  - `Inactivo` = pausado; se oculta del listado por defecto, pero no está terminado.
-  - `Finalizado` = terminado; se oculta del listado por defecto.
-  - **Nota:** el estado de PROYECTO es un catálogo distinto del estado de TAREA.
-    No se unifican: viven en niveles diferentes.
-  - *Pendiente futuro (no urgente):* sugerir cerrar el proyecto cuando todas sus
-    tareas estén Finalizadas (solo sugerir). No implementado aún.
+(FK nullable), `estado` (`Activo` | `Inactivo` | `Finalizado`)
+- CHECK real: `estado IN ('Activo','Inactivo','Finalizado')`.
+- `estado`: columna explícita y manual. Nace en `Activo` (POST ignora estado
+  entrante). Se cambia solo desde "Editar proyecto". Activo=visible;
+  Inactivo=pausado (oculto por defecto, retomable); Finalizado=oculto por defecto.
+- El estado de PROYECTO es distinto del estado de TAREA (no se unifican).
+- *Pendiente futuro (no urgente):* sugerir cerrar proyecto cuando todas sus tareas
+  estén Finalizadas. No implementado.
 
-**proyecto_sistema** (puente N:M, 0..N): `proyecto_id` (FK), `sistema_id` (FK) — PK compuesta
-- El **tipo** de proyecto se deriva contando estas filas: 0 = sin sistema,
-  1 = propio, >1 = general.
+**proyecto_sistema** (puente N:M, 0..N): `proyecto_id`, `sistema_id` — PK compuesta.
+- El tipo de proyecto se deriva contando filas: 0=sin sistema, 1=propio, >1=general.
 
 **estado** (catálogo GLOBAL de TAREAS): `id`, `nombre`, `color` (hex), `orden`
 - Semilla: Finalizado, En Curso, Pendiente, Pruebas, Stand By.
-- **Pendiente** es el estado por defecto de una tarea nueva.
-- Aplica solo a tareas (pinta las barras). No confundir con el `estado` de proyecto.
+- **Pendiente** es el default de una tarea nueva. Aplica solo a tareas (pinta barras).
 
-**responsable** (catálogo GLOBAL = usuarios): `id`, `nombre`, `correo` (para
-login), `rol` (`PM` | `RESPONSABLE`), `color` (hex distintivo), `activo`
+**responsable** (catálogo GLOBAL = usuarios): `id`, `nombre`, `correo`, `rol`
+(`PM` | `RESPONSABLE`), `color`, `activo`
+- CHECK real: `rol IN ('PM','RESPONSABLE')`.
 
-**tarea**: `id`, `proyecto_id` (FK), `sistema_id` (FK, nullable si el proyecto es
-sin sistema), `tarea_padre_id` (FK a `tarea`, nullable → subtarea),
-`titulo`, `responsable_id` (FK), `estado_id` (FK), `inicio` (ISO, nullable),
-`fin` (ISO, nullable), `prioridad` (int, nullable), `jira_key` (nullable),
-`orden`
-- Regla: si la tarea tiene `sistema_id`, el par (`proyecto_id`, `sistema_id`)
-  debe existir en `proyecto_sistema`.
-- Una subtarea hereda `proyecto_id` y `sistema_id` del padre; solo un nivel.
-- Una tarea sin `inicio`/`fin` no dibuja barra (y no es arrastrable).
-- `jira_key`: si la tarea vino importada de Jira, guarda su clave (ej. "AHORA-123").
-  Es la **marca de "ya migrada"** que evita reimportar duplicados (ver Fase 1).
+**tarea**: `id`, `proyecto_id` (FK, NULLABLE), `sistema_id` (FK, NULLABLE),
+`tarea_padre_id` (FK, nullable → subtarea), `titulo`, `responsable_id` (FK),
+`estado_id` (FK), `inicio` (ISO, nullable), `fin` (ISO, nullable),
+`prioridad` (int, nullable), `jira_key` (nullable), `orden`,
+`trabajando_ahora` (INTEGER DEFAULT 0),
+`estado_cambiado_en` (TEXT DEFAULT datetime('now')),
+`es_libre` (INTEGER DEFAULT 0),
+`fecha_matricula` (TEXT),
+`creado_en` (TEXT DEFAULT datetime('now'))
+- **CHECK real:** `es_libre = 1 OR proyecto_id IS NOT NULL` (una tarea con proyecto
+  nulo solo es válida si es libre).
+- **Índice único parcial** `idx_tarea_jira_key` sobre `jira_key WHERE jira_key IS
+  NOT NULL` (anti-duplicados Jira).
+- FK compuesta `(proyecto_id, sistema_id)` → `proyecto_sistema`.
+- `estado_cambiado_en`: se actualiza SOLO cuando cambia `estado_id` (vía
+  `valorEstadoCambiadoEn()`, centralizado en `tareas.js`; lo tocan 3 flujos: PUT
+  normal, soltar-trabajando, e importación Jira). NO cambia con otras ediciones.
+- `creado_en`: fecha real de creación, fija desde que nace la tarea (no se toca
+  nunca después). Distinta de `estado_cambiado_en`. Base del criterio "al menos 1
+  día de creación" del banner de Mi día (ver esa sección). Tareas de antes de esta
+  columna quedaron con una fecha sentinela pasada (backfill de migración).
+- Subtarea hereda proyecto/sistema del padre; solo un nivel.
+- Tarea sin `inicio`/`fin` no dibuja barra ni es arrastrable.
+- `jira_key`: marca de "ya migrada" (evita reimportar duplicados).
 
-**avance** (bitácora de seguimiento por tarea): `id`, `tarea_id` (FK),
-`fecha` (ISO, por defecto hoy, editable), `texto`, `autor_id` (FK a responsable),
-`creado_en`
-- Bitácora tipo "daily" por tarea; deja evidencia del seguimiento (ver sección).
+**avance** (bitácora por tarea): `id`, `tarea_id` (FK), `fecha` (ISO, default hoy),
+`texto`, `tipo` (TEXT DEFAULT 'Avance'), `autor_id` (FK), `creado_en`
+- `tipo`: lista fija en código (`TIPOS_AVANCE_VALIDOS`): **Avance, Bloqueo, Riesgo,
+  Nota**. Sin CHECK en BD (columna agregada por ALTER TABLE); se valida en las rutas.
 
-**incidencia** (tabla del diseño original — **NO se usa** en la implementación
-actual de Jira; las incidencias importadas se crean como `tarea`, ver Fase 1).
+**incidencia** (tabla del diseño original — **NO se usa**; las incidencias de Jira
+se crean como `tarea`).
+
+### Reglas de negocio solo-en-código (no en BD)
+- Máximo **2** tareas con `trabajando_ahora=1` por usuario.
+- `RESULTADOS_SOLTAR_VALIDOS`: terminada / pausar / sigue.
+- `ESTADOS_PAUSA_VALIDOS`: Pendiente / Stand By.
+- Editar/borrar avance: permitido al **autor** o al **PM**.
+- Editar título/borrar tarea libre: permitido a su **dueño** aunque no sea PM.
 
 ---
 
-## Colores (SEPARAR marca, estado de tarea y estado de proyecto)
+## Colores
 
-### Marca (menús, botones, encabezados)
-- Primario (magenta): `#C2185B`  ·  Primario suave: `#FCE4EC`
-- Texto principal: `#232629`  ·  Texto secundario/gris: `#6B7280`
-- Fondo/superficies: `#FFFFFF` y `#F7F7F9`
+### Marca
+Primario magenta `#C2185B` · suave `#FCE4EC` · texto `#232629` · gris `#6B7280` ·
+fondos `#FFFFFF`/`#F7F7F9`.
 
 ### Estado de TAREA (catálogo `estado.color`)
-- Finalizado `#4CAF50` (verde) · En Curso `#E8820E` (naranja) · Pendiente `#9AA0A6`
-  (gris) · Pruebas `#7E57C2` (morado) · Stand By `#17A2B8` (teal)
+Finalizado `#4CAF50` · En Curso `#E8820E` · Pendiente `#9AA0A6` · Pruebas `#7E57C2`
+· Stand By `#17A2B8`.
 
 ### Estado de PROYECTO (chip propio, distinto de los de tarea)
-- Activo: azul `#2563EB`, texto blanco.
-- Inactivo: ámbar `#D97706`, texto blanco.
-- Finalizado: gris claro `#E5E7EB`, texto gris `#6B7280`.
+Activo azul `#2563EB` · Inactivo ámbar `#D97706` · Finalizado gris `#E5E7EB`/`#6B7280`.
+
+### Tipo de AVANCE (chip)
+Avance azul suave · Bloqueo rojo `#DC2626` · Riesgo ámbar `#D97706` · Nota gris.
 
 ---
 
-## Interfaz (pocas pantallas, menú lateral)
+## Interfaz
 
-**Menú vertical** (`AppLayout.vue`, título **"PROYECTOS AICOM"**, colores de marca,
-**colapsable**) con:
-- **Seguimiento de Proyectos** → Inicio (las 3 zonas).
-- **Administración** → Estados, Responsables, Crear proyecto. **Solo PM.**
-Abajo: usuario logueado + botón **"Salir"**. El ítem activo se resalta.
+**Menú lateral** (`AppLayout.vue`, "PROYECTOS AICOM", colapsable):
+- **Seguimiento de Proyectos:** Inicio, Por vencer, Mi día, Equipo (solo PM).
+- **Administración (solo PM):** Estados, Responsables, botón "Crear proyecto".
+Abajo: usuario logueado + "Salir".
 
-### Inicio (Seguimiento) — estilo DevOps
-Tres zonas en orden: **Sistemas** (con sus propios, `COUNT(sistema)=1`),
-**Proyectos generales** (`>1`), **Sin sistema** (`0`). Cada tarjeta muestra su
-**chip de estado**. Botón **"+ Crear proyecto"** (solo PM) con selector múltiple
-de sistemas (0..N) + atajo "+ Nuevo proyecto" por sistema. **Filtro de estado**
-("No finalizados" por defecto). Filtros por Sistema/Proyecto: APLAZADOS con criterio.
+### Inicio (`ListaSistemas.vue`)
+Tres zonas: Sistemas (propios, COUNT=1), Proyectos generales (>1), Sin sistema (0).
+Cada tarjeta con chip de estado. Botón "+ Crear proyecto" (solo PM, 0..N sistemas)
++ atajo "+ Nuevo proyecto" por sistema. Filtro de estado ("No finalizados" default).
+Filtros por Sistema/Proyecto: aplazados con criterio.
 
 ### Vista de Seguimiento — grid reutilizable (`GridSeguimiento.vue`)
-Usado por la vista de un proyecto y por el cronograma unificado de sistema.
+Usado por vista de proyecto y cronograma de sistema.
 - Columnas fijas: Tarea, Asignado (chip), Estado (chip), Inicio, Fin.
-- Título en **una línea** con ellipsis + tooltip; nunca parte palabras.
-- Jerarquía: padre en **negrita**, subtareas **indentadas** (~24px, un nivel).
-- Cabecera del cronograma: chip de estado del proyecto + rango de fechas.
+- Título en una línea con ellipsis + tooltip; nunca parte palabras.
+- Jerarquía: padre en negrita, subtareas indentadas (~24px, un nivel).
+- Cabecera: chip de estado del proyecto + rango de fechas.
 - Escala mes/día L-V; barra por color de estado, llena el alto de la fila.
 - Marca de "hoy" resaltada (no parte la barra).
-- **Toggle "Ver todo / Solo mis tareas":** filtra por `responsable_id` = usuario
-  logueado; muestra el padre si alguna subtarea es suya; por defecto "Ver todo".
-- **Clic en una tarea → abre el drawer de bitácora de avances** (ver sección).
+- **Toggle "Ver todo / Solo mis tareas"** (filtra por responsable; muestra padre
+  si alguna subtarea es suya; default "Ver todo").
+- **Clic en tarea** → abre drawer de bitácora. (El clic se distingue del arrastre
+  por un **umbral de ~6px**: menos = clic/abrir bitácora, más = arrastre.)
+- Las **tareas libres NO aparecen** aquí (filtro `es_libre = 0`).
 
-#### Eje de tiempo — VENTANA MÓVIL
-- Por defecto: hoy − 14 a hoy + 14 (solo L-V), rueda con la fecha.
-- Filtro de rango: "±2 semanas (hoy)" [default], "Este mes", "Rango del/los
-  proyecto(s)" (se extiende: un proyecto = su inicio→fin; sistema = min→max de todos).
-- Recorte, no ocultar: barra fuera de ventana se recorta al borde; no desaparece.
+#### Eje de tiempo — ventana móvil
+Default hoy −14 a +14 (L-V), rueda con la fecha. Filtro de rango: "±2 semanas"
+[default], "Este mes", "Rango del/los proyecto(s)". Barra fuera de ventana se
+recorta, no se oculta.
 
-#### Cronograma unificado de un sistema
-Botón "Ver cronograma del sistema" en `DetalleSistema.vue`: todas las tareas de
-los proyectos vinculados (incl. generales que toquen el sistema), **agrupadas por
-proyecto**.
+#### Cronograma unificado de sistema (`SistemaCronograma.vue`)
+Botón "Ver cronograma del sistema": todas las tareas de proyectos vinculados
+(incl. generales que toquen el sistema), agrupadas por proyecto.
 
 #### Arrastre de barras (reprogramar fechas) — solo PM
-Gestos: cuerpo = mueve inicio+fin (misma duración); borde derecho = solo `fin`;
-borde izquierdo = solo `inicio`. Snap a día L-V. `fin` nunca antes de `inicio`.
-Persiste con `PUT /api/tareas/:id` (optimista; revierte si falla). Restringido a
-PM en frontend y backend (403 si no es PM).
+Cuerpo = mueve inicio+fin; borde derecho = solo fin; borde izquierdo = solo inicio.
+Snap a día L-V; fin nunca antes de inicio. Persiste con PUT (optimista, revierte si
+falla). Restringido a PM (frontend + backend).
 
 #### Bitácora de avances por tarea (drawer)
-Clic en una tarea abre un **panel lateral derecho** con su bitácora tipo "daily":
-- Muestra el historial de `avance` ordenado por fecha (más reciente arriba), cada
-  uno con texto, fecha y autor (chip de color).
-- Campo para **agregar un avance** (texto + fecha por defecto hoy). `autor_id` se
-  toma del usuario logueado. Cualquier usuario logueado puede agregar.
-- **Editar/borrar un avance:** permitido al **autor** del avance O al **PM**;
-  aplicado en frontend (botones visibles solo si corresponde) y backend (403 si no).
-- Endpoints: `GET/POST /api/tareas/:id/avances`, `PUT/DELETE /api/avances/:id`.
+Historial de `avance` ordenado por fecha desc, cada uno con texto, fecha, autor y
+**tipo** (chip: Avance/Bloqueo/Riesgo/Nota). Agregar avance (texto + fecha default
+hoy + tipo, default "Avance"). Autor = usuario logueado. Editar/borrar: autor o PM.
+Endpoints: `GET/POST /api/tareas/:id/avances`, `PUT/DELETE /api/avances/:id`.
 
-#### Otros comportamientos del grid
-- Proyecto general (visto como proyecto): tareas agrupadas por sistema.
-- Al crear tarea: lista de responsables, estado por defecto Pendiente, el rango se
-  pinta con el color del estado.
-- Edición ágil, sin modales pesados donde se pueda.
+### Por vencer (`PorVencer.vue`)
+Lista de tareas con `fin`, EXCLUYE Finalizadas (Stand By sí se muestra); tareas sin
+`fin` no entran. Semáforo: vencida (`fin` < hoy) rojo; por vencer (`fin` en hoy..hoy+7)
+ámbar; a tiempo blanco. Orden: más urgentes arriba. Toggle "Mis tareas / Todas".
+Excluye tareas libres. Endpoint `GET /api/tareas/por-vencer`.
 
-### Calidad visual
-Limpio y denso como hoja de cálculo; colorido por estados; rápido de leer y editar.
+### Trabajando ahora
+Marca en tareas propias + En Curso, máximo 2 por usuario. Al soltar/cambiar,
+`ModalTrabajandoAhora` pregunta: Terminada (→Finalizado) / Pausar (→Pendiente o
+Stand By) / Sigue En Curso (solo desmarca). Al intentar una 3ª, obliga a soltar una.
+`BannerTrabajandoAhora` avisa mientras no haya ninguna marcada.
+Endpoints: `GET /api/tareas/trabajando-ahora`, `POST /api/tareas/:id/marcar-trabajando`,
+`POST /api/tareas/:id/soltar-trabajando`.
+
+### Equipo (`Equipo.vue`, solo PM)
+Tablero por recurso: una tarjeta por responsable activo con sus tareas marcadas
+"trabajando ahora" (título + proyecto); los sin marcar salen con aviso.
+Endpoint `GET /api/responsables/equipo`.
+
+### Mi día (`MiDia.vue`) — vista personal del recurso
+- **Registro rápido de avances:** tus tareas En Curso, cada una con su último
+  avance de referencia + campo para escribir el avance de hoy (tipo default
+  "Avance"). Endpoint `GET /api/tareas/mi-dia`. Guarda vía POST avance existente.
+- **Sección "Mis tareas libres":** tareas sueltas del día (`es_libre=1`, sin
+  proyecto ni fechas de cronograma, con `fecha_matricula`). Checklist ágil: agregar
+  (solo título), cambiar estado con chip, editar título, borrar. El dueño las
+  gestiona sin ser PM. Endpoint `GET /api/tareas/mis-libres` (crear/editar/borrar
+  reusan POST/PUT/DELETE de tareas con `es_libre`).
+- **Botón "Generar mi daily"** (`ModalMiDaily`): reporte Scrum del usuario, formato
+  Slack (texto con marcado). Dos bloques siempre presentes, `═══ PROYECTOS ═══`
+  (tareas con `es_libre=0`) y `═══ TAREAS ═══` (libres, `es_libre=1`), cada uno con
+  las mismas 4 secciones por ESTADO (todas presentes aunque vacías):
+  - **Iniciades** → En Curso (estado actual).
+  - **Finalitzades** → Finalizado cuyo `estado_cambiado_en` sea **desde el último
+    día laborable** (lunes agarra el viernes; otros días, desde ayer).
+  - **Previsió** → Pendiente (estado actual).
+  - **En espera** → Stand By + Pruebas (Pruebas va aquí porque la trabaja otra área,
+    QA, no el responsable).
+  Botón "Copiar". Endpoint `GET /api/tareas/mi-daily?desde=` (incluye `es_libre`
+  en la respuesta para poder separar los dos bloques en el frontend).
+- **Banner "⚠ Tienes N tareas en curso para reportar hoy"** (`BannerMiDia.vue`,
+  montado global en `AppLayout.vue`): cuenta tareas En Curso sin avance con fecha
+  de hoy, **excluyendo las creadas hoy mismo** (`tarea.creado_en`) — una tarea
+  recién creada no puede tener nada que reportar todavía. Este filtro por
+  antigüedad es solo del banner; la lista completa de "Mi día" y el daily no lo
+  aplican.
+
+### Resumen de avances (`ModalGenerarResumen`)
+Botón "Generar resumen" en Inicio. Selectores: rango (Hoy/Semana/Mes/Personalizado)
+y alcance (proyecto/sistema/todos). Texto agrupado por proyecto→tarea→avances, con
+**sección destacada de Bloqueos y Riesgos arriba**, cada avance con su tipo. Botón
+"Copiar". Endpoint
+`GET /api/avances/resumen?desde=&hasta=&alcance=todos|proyecto|sistema&proyectoId=&sistemaId=`.
 
 ---
 
 ## Fase 1 — Integración con Jira Cloud (IMPLEMENTADO)
 
-**Objetivo real (aclarado en construcción):** NO es un espejo de solo lectura.
-Se **importan** issues de Jira y se **convierten en tareas** del tablero, que a
-partir de ahí viven con vida propia (Jira ya no las actualiza). Es la Opción
-"copiar una vez y gestionar aquí".
+NO es espejo de solo lectura: se **importan** issues y se **convierten en tareas**
+del tablero, que viven con vida propia (Jira ya no las actualiza automáticamente —
+solo cuando el usuario lo confirma explícitamente, ver "Sincronizar" abajo).
 
-**Flujo:** dentro de un sistema (ej. AHORA) hay un proyecto tipo "INCIDENTES" con
-un **botón JIRA**. Pide el **correo del assignee** (la persona cuyas tareas traer)
-y el **tipo de espacio**: **Asistencias** o **Tareas** (dos proyectos distintos de
-Jira, con project keys propios). Trae los issues **pendientes** (no cerrados) de
-esa persona. Se muestran para que el usuario **seleccione cuáles convertir** en
-tarea del proyecto; al confirmar, se crean como `tarea` con su `jira_key`.
+**Flujo unificado — botón "⇄ Sincronizar con Jira"** (`ModalSincronizarJira.vue`,
+en `DetalleProyecto.vue`): pide correo del assignee (**preseleccionado con el
+usuario logueado**, si figura en la lista de responsables del proyecto) y tipo de
+espacio (**Asistencias** o **Tareas**, dos proyectos Jira con keys propios), trae
+los issues y los clasifica en dos secciones, siempre visibles con checks
+premarcados:
+- **"🆕 Nuevas — para importar":** issues sin `jira_key` local. Al confirmar se
+  crean como tarea (comportamiento de importación de siempre), con fecha inicial
+  tomada de Jira (ver "Fechas al importar" abajo).
+- **"🔄 Cambios de estado — para actualizar":** issues ya importados cuyo estado
+  mapeado en Jira difiere del estado local (`estado local → estado Jira`). Al
+  confirmar, actualiza solo `estado_id` de esa tarea vía `PUT /api/tareas/:id`
+  (pasa por la lógica centralizada que toca `estado_cambiado_en`).
+- Las ya importadas sin cambio de estado no se muestran. Si no hay nada en
+  ninguna sección: "Todo está sincronizado con Jira".
+- Una sola confirmación ejecuta ambas acciones (crear + actualizar) en un solo paso.
+- **Decisión de diseño:** Jira nunca sobrescribe el estado local de forma
+  automática — solo si el usuario marca el check de esa tarea y confirma.
 
-**Anti-duplicados:** solo trae/permite subir las que **aún no se han migrado**.
-Las ya importadas se muestran marcadas pero **no se pueden volver a subir** (se
-detecta por `jira_key` ya existente en `tarea`). Probado con Asistencias y Tareas.
+**Búsqueda que detecta Finalizado en Jira** (`GET /api/jira/issues`): por defecto
+solo trae pendientes (`statusCategory != Done`) — si no, un issue recién marcado
+Done desaparecería de la respuesta y nunca se detectaría el cambio a Finalizado.
+El frontend le pasa además `clavesSeguidas` (jira_keys ya importados y AÚN NO
+Finalizados localmente); el JQL se amplía a
+`(statusCategory != Done OR key in (esas claves))`, así el issue vuelve igual si
+pasó a Done. No se traen TODAS las Done históricas (ensuciaría "Nuevas" con
+tickets nunca importados) — solo las que ya seguimos.
 
-**Técnico:**
-- Autenticación Jira: email del dueño del token + API token (Basic auth), todo en
-  `.env`. El correo de autenticación es distinto del correo del assignee que pide
-  el botón.
-- Endpoint de Jira usa `{JIRA_URL}/rest/api/3/search/jql` (la instancia YA migró
-  al endpoint nuevo; NO usar el clásico). Formato nuevo: paginación por
-  `nextPageToken`, especificar `fields`.
-- El endpoint de Jira está **protegido con el middleware de identidad** (exige
-  sesión; no es puerta lateral).
-- La tabla `incidencia` del diseño original NO se usa; las incidencias son tareas.
+**Mapeo de estados Jira → estado de tarea** (`mapeoEstadoJira.js`, usado tanto al
+importar como al detectar cambios de estado). Va por NOMBRE literal del estado,
+no por `statusCategory` (en el proyecto PA, el estado "Pendiente" cae en la
+categoría "En curso" de Jira por su workflow — el nombre es la fuente de verdad).
+Nombres reales de esta instancia (proyectos TA y PA) + equivalentes en inglés por
+portabilidad:
+- "Finalizada"/"Finalizado"/"Done" → Finalizado
+- "En Tester"/"In Testing"/"Testing" → Pruebas
+- "Abierta"/"Pendiente"/"Tareas por hacer"/"Reabierta"/"Open"/"To Do" → Pendiente
+- Otro "en trabajo" (ej. "En Programación", "Trabajo Progreso", "En Curso") → En Curso
+- **Default:** sin nombre de estado (null/vacío) → Pendiente; nombre no reconocido
+  pero presente → En Curso (asume que sigue en trabajo). Comparación
+  case-insensitive; nunca rompe la importación ni la actualización.
+  *(Si aparecen nuevos nombres de estado en Jira, agregarlos aquí.)*
+
+**Fechas al importar** (solo tareas NUEVAS, nunca al actualizar estado de una ya
+importada): a `GET /api/jira/issues` se le pide también `created` y `duedate`,
+devueltos recortados a `YYYY-MM-DD` como `creado`/`vence`.
+- Espacio **Asistencia:** `inicio = fin = creado` (un solo día).
+- Espacio **Tarea:** `inicio = creado`, `fin = vence` (si Jira no tiene `duedate`,
+  usa `creado` también, para no dejar la tarea sin barra).
+
+**Anti-duplicados:** por `jira_key` (índice único parcial). `GET
+/api/tareas/jira-importadas` expone las tareas ya migradas con su estado local
+(`id, jira_key, titulo, estado_id, estado_nombre`), usado para clasificar
+nuevas/cambios/al-día. No se pueden resubir como nuevas.
+
+**Técnico:** Basic auth con email+token en `.env` (el correo de auth es distinto
+del assignee). Endpoint `{JIRA_URL}/rest/api/3/search/jql` (instancia ya migrada;
+paginación `nextPageToken`, `fields` explícitos). Protegido con middleware de identidad.
 
 ---
 
-## Orden de construcción
+## Estado de construcción
 
-1. **[HECHO] Catálogos globales:** Estados y Responsables.
-2. **[HECHO] Vista de Seguimiento estilo Excel:** grid mes/día L-V, ventana móvil,
-   marca de hoy, grid reutilizable, cronograma unificado por sistema, arrastre de
-   barras, título una línea, jerarquía padre/subtarea.
-3. **[HECHO] Inicio DevOps + creación/administración de proyectos + menú lateral:**
-   3 zonas, "+ Crear proyecto" (0..N sistemas), menú "PROYECTOS AICOM" colapsable,
-   estado de proyecto (guardado + filtro + chip). Filtros Sistema/Proyecto aplazados.
-4. **[HECHO] Login por correo + permisos por rol:** login sin contraseña con sesión
-   recordada; permisos en frontend + backend; gates activados (arrastre solo-PM,
-   Administración solo-PM, editar/eliminar tarea solo-PM).
-5. **[HECHO] Fase 1 — Jira:** importar issues (Asistencias/Tareas) → crear tareas
-   con `jira_key` → anti-duplicados con selección. Ver sección "Fase 1".
-6. **[HECHO] Bitácora de avances por tarea** (drawer). Ver sección en el grid.
-7. **[PENDIENTE] Fase 2:** botón "Generar resumen" de los avances del día por
-   proyecto, para enviarlo por correo.
+1. **[HECHO]** Catálogos globales (Estados, Responsables).
+2. **[HECHO]** Vista de Seguimiento estilo Excel (grid, ventana móvil, marca hoy,
+   grid reutilizable, cronograma de sistema, arrastre con umbral 6px, título una
+   línea, jerarquía).
+3. **[HECHO]** Inicio DevOps + creación/administración de proyectos + menú lateral +
+   estado de proyecto (guardado/filtro/chip). Filtros Sistema/Proyecto aplazados.
+4. **[HECHO]** Login por correo + permisos por rol (frontend + backend).
+5. **[HECHO]** Fase 1 — Jira: importar + mapeo de estados + anti-duplicados.
+6. **[HECHO]** Bitácora de avances con **tipos** (Avance/Bloqueo/Riesgo/Nota).
+7. **[HECHO]** Fase 2 — Resumen de avances (rango+alcance, bloqueos/riesgos destacados).
+8. **[HECHO]** Por vencer (semáforo).
+9. **[HECHO]** Trabajando ahora + vista Equipo (tablero por recurso, solo PM).
+10. **[HECHO]** Mi día (registro rápido de avances + tareas libres + Generar mi daily).
+11. **[HECHO]** `estado_cambiado_en` (fecha de cambio de estado, base del daily).
+12. **[HECHO]** Tareas libres (`es_libre`, `fecha_matricula`, sección en Mi día).
+13. **[HECHO]** Daily con 2 bloques "PROYECTOS" vs "TAREAS" (libres), cada uno con
+    sus mismas 4 secciones por estado.
+14. **[HECHO]** Sincronizar con Jira unificado: importar issues nuevos y
+    actualizar el estado de los ya importados en una sola acción/confirmación
+    (`ModalSincronizarJira.vue`, ver Fase 1).
 
-### Pendientes sueltos / decisiones
-- **[HECHO] "Ver todo / Ver solo mis tareas"** (toggle en el cronograma).
-- **[RESUELTO] Crear otra tarea seguida precargando datos** (ya funciona).
-- **[DESCARTADA conscientemente] Participantes por proyecto (Idea B):** el toggle
-  "ver mis tareas" cubrió la necesidad (era enfoque, no confidencialidad). NO
-  reintroducir salvo requisito real de confidencialidad.
-- **[FUTURO] Comentario de avance por DÍA en el grid:** clic en un día concreto de
-  una barra para ver/agregar el avance de esa fecha (distinto del drawer general de
-  bitácora, que ya existe). Evaluar si hace falta.
+### Pendientes / decisiones
+- **[PENDIENTE — a discutir] Seguimiento por Slack** (que las conversaciones de Slack
+  actualicen avances). Feature grande, sin diseñar.
+- **[PENDIENTE] Sesión técnica:** documentación de arquitectura/BD + despliegue a
+  servidor (pedir docs a Claude Code y guardarlas en `docs/`).
+- **[DESCARTADA conscientemente] Participantes por proyecto:** el toggle "ver mis
+  tareas" cubrió la necesidad (enfoque, no confidencialidad).
+- **[FUTURO] Comentario de avance por DÍA en el grid** (clic en un día de la barra).
 
 ---
 
 ## Reglas de trabajo
 
-- Trabaja en **pasos pequeños**; al terminar cada uno, **detente, explica qué
-  hiciste y cómo verificarlo**, y espera mi OK.
+- Trabaja en **pasos pequeños**; al terminar, **detente, explica qué hiciste y cómo
+  verificarlo**, y espera mi OK.
 - No instales dependencias sin decirme para qué sirven.
 - No adelantes pasos futuros.
 - Ante una decisión de diseño con más de una opción razonable, **pregúntame**.
 - **Un cambio, un propósito:** no mezcles un arreglo y una feature nueva.
 - **"Verificado por lógica" ≠ "se ve bien":** lo visual/flujos se confirman en el
-  navegador, no solo con pruebas de cálculo.
+  navegador.
+- **Migraciones SQLite:** agregar columna con default constante = ALTER TABLE simple.
+  Cambiar NOT NULL / agregar CHECK = requiere reconstruir la tabla (probar en copia
+  primero). Los CHECK solo se pueden crear en el CREATE TABLE, no por ALTER.

@@ -38,7 +38,7 @@ const ESTADOS_PAUSA_VALIDOS = ['Pendiente', 'Stand By'];
 // Curso de UNA sola persona, nunca toda la tabla.
 tareasRouter.get('/mi-dia', identidad, (req, res) => {
   const tareas = db.prepare(`
-    SELECT t.id, t.titulo, t.proyecto_id, p.nombre AS proyecto_nombre
+    SELECT t.id, t.titulo, t.proyecto_id, t.creado_en, p.nombre AS proyecto_nombre
     FROM tarea t
     JOIN proyecto p ON p.id = t.proyecto_id
     JOIN estado e ON e.id = t.estado_id
@@ -64,7 +64,7 @@ tareasRouter.get('/mi-daily', identidad, (req, res) => {
   if (!desde) return res.status(400).json({ error: 'desde es obligatorio (YYYY-MM-DD)' });
 
   const tareas = db.prepare(`
-    SELECT t.jira_key, t.titulo, e.nombre AS estado_nombre
+    SELECT t.jira_key, t.titulo, t.es_libre, e.nombre AS estado_nombre
     FROM tarea t
     JOIN estado e ON e.id = t.estado_id
     WHERE t.responsable_id = ?
@@ -91,11 +91,17 @@ tareasRouter.get('/mis-libres', identidad, (req, res) => {
   res.json(filas);
 });
 
-// Fase 1 - parte 2: para que el modal de "Importar de Jira" pueda marcar de
-// antemano cuáles issues ya tienen tarea creada (antes de intentar nada).
-tareasRouter.get('/jira-keys', (req, res) => {
-  const filas = db.prepare('SELECT jira_key FROM tarea WHERE jira_key IS NOT NULL').all();
-  res.json(filas.map((f) => f.jira_key));
+// Para el modal "Sincronizar con Jira": además de saber cuáles issues ya
+// tienen tarea creada (anti-duplicados), trae su estado local actual para
+// que el frontend detecte cuáles cambiaron de estado en Jira.
+tareasRouter.get('/jira-importadas', (req, res) => {
+  const filas = db.prepare(`
+    SELECT t.id, t.jira_key, t.titulo, t.estado_id, e.nombre AS estado_nombre
+    FROM tarea t
+    JOIN estado e ON e.id = t.estado_id
+    WHERE t.jira_key IS NOT NULL
+  `).all();
+  res.json(filas);
 });
 
 // Pantalla "Por vencer": todas las tareas con fecha fin (sin fin no pueden
@@ -281,10 +287,11 @@ tareasRouter.post('/', identidad, (req, res) => {
   if (!estado_id) estado_id = idEstadoPendiente();
 
   try {
+    const ahora = fechaHoraActualSQL();
     const info = db.prepare(`
-      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en, es_libre, fecha_matricula)
-      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden, @estado_cambiado_en, @es_libre, @fecha_matricula)
-    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en: fechaHoraActualSQL(), es_libre: es_libre ? 1 : 0, fecha_matricula });
+      INSERT INTO tarea (proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en, es_libre, fecha_matricula, creado_en)
+      VALUES (@proyecto_id, @sistema_id, @tarea_padre_id, @titulo, @responsable_id, @estado_id, @inicio, @fin, @prioridad, @jira_key, @orden, @estado_cambiado_en, @es_libre, @fecha_matricula, @creado_en)
+    `).run({ proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, estado_cambiado_en: ahora, es_libre: es_libre ? 1 : 0, fecha_matricula, creado_en: ahora });
 
     res.status(201).json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {

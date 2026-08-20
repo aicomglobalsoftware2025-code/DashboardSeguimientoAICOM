@@ -18,7 +18,7 @@ function autenticacionBasica(email, token) {
 // Fase 1 - parte 1: SOLO trae y devuelve. No crea tareas, no toca la base,
 // no usa la tabla incidencia (a propósito).
 jiraRouter.get('/issues', identidad, async (req, res) => {
-  const { correo, espacio } = req.query;
+  const { correo, espacio, clavesSeguidas } = req.query;
 
   if (!correo) return res.status(400).json({ error: 'correo es obligatorio' });
   if (!VARIABLE_PROJECT_KEY[espacio]) {
@@ -54,14 +54,29 @@ jiraRouter.get('/issues', identidad, async (req, res) => {
     // (To Do / In Progress / Done) son siempre las mismas.
     // priority ASC: Jira ordena por su secuencia interna (Más alta=1 ...
     // Más baja=5), así que ASC deja primero lo más urgente.
-    const jql = `project = "${projectKey}" AND assignee = "${accountId}" AND statusCategory != Done ORDER BY priority ASC, created ASC`;
+    //
+    // clavesSeguidas (opcional): jira_key de tareas YA importadas que
+    // localmente todavía no están Finalizadas. Sin esto, un issue que Jira
+    // ya marcó Done desaparecería de la búsqueda (que por defecto excluye
+    // Done) y "Sincronizar con Jira" nunca detectaría que hay que pasar esa
+    // tarea a Finalizado localmente. No se agregan TODAS las Done de Jira
+    // (ensuciaría "Nuevas" con historial nunca importado) — solo las que ya
+    // seguimos.
+    const clavesValidas = (clavesSeguidas || '')
+      .split(',')
+      .map((k) => k.trim())
+      .filter((k) => /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(k));
+    const condicionEstado = clavesValidas.length
+      ? `(statusCategory != Done OR key in (${clavesValidas.map((k) => `"${k}"`).join(', ')}))`
+      : 'statusCategory != Done';
+    const jql = `project = "${projectKey}" AND assignee = "${accountId}" AND ${condicionEstado} ORDER BY priority ASC, created ASC`;
 
     // Endpoint NUEVO (/search/jql): pagina con nextPageToken, no con
     // startAt/total como el clásico /search (deprecado en esta instancia).
     const issues = [];
     let nextPageToken;
     do {
-      const cuerpo = { jql, fields: ['summary', 'status', 'priority'], maxResults: 100 };
+      const cuerpo = { jql, fields: ['summary', 'status', 'priority', 'created', 'duedate'], maxResults: 100 };
       if (nextPageToken) cuerpo.nextPageToken = nextPageToken;
 
       const respBusqueda = await fetch(`${JIRA_URL}/rest/api/3/search/jql`, {
@@ -87,6 +102,11 @@ jiraRouter.get('/issues', identidad, async (req, res) => {
       estado: issue.fields.status?.name ?? null,
       prioridad: issue.fields.priority?.name ?? null,
       url: `${JIRA_URL}/browse/${issue.key}`,
+      // Recortadas a YYYY-MM-DD: 'created' trae hora+zona, 'duedate' ya viene
+      // como fecha sola. Se usan al importar para dar fecha inicial a la
+      // tarea (ver ModalSincronizarJira.vue) — nunca al actualizar estado.
+      creado: issue.fields.created ? issue.fields.created.slice(0, 10) : null,
+      vence: issue.fields.duedate ?? null,
     })));
   } catch (e) {
     res.status(502).json({ error: 'No se pudo conectar con Jira: ' + e.message });

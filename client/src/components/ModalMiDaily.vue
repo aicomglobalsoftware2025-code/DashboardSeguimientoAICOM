@@ -5,8 +5,9 @@ import { api } from '../api.js';
 import { hoyISO, ultimoDiaLaborableISO } from '../fechas.js';
 
 // Daily formato Scrum (Slack) por ESTADO de la tarea, no por avances — se
-// arma a partir de GET /api/tareas/mi-daily. Las 4 secciones son fijas y
-// siempre se muestran, aunque estén vacías.
+// arma a partir de GET /api/tareas/mi-daily. Dos bloques (PROYECTOS / TAREAS
+// libres, según es_libre), cada uno con las mismas 4 secciones fijas, todas
+// siempre visibles aunque estén vacías.
 const SECCIONES = [
   { titulo: 'Iniciades', estados: ['En Curso'] },
   { titulo: 'Finalitzades', estados: ['Finalizado'] },
@@ -24,8 +25,8 @@ function lineaTarea(t) {
   return t.jira_key ? `${t.jira_key} - ${t.titulo}` : t.titulo;
 }
 
-function construirTexto(tareas) {
-  const lineas = ['================', `Daily ${hoyISO()}`, '================'];
+function construirBloque(titulo, tareas, lineas) {
+  lineas.push('', `═══ ${titulo} ═══`);
   for (const seccion of SECCIONES) {
     lineas.push('');
     lineas.push(`*${seccion.titulo}*`);
@@ -36,6 +37,12 @@ function construirTexto(tareas) {
       for (const t of deLaSeccion) lineas.push(`- ${lineaTarea(t)}`);
     }
   }
+}
+
+function construirTexto(tareas) {
+  const lineas = ['================', `Daily ${hoyISO()}`, '================'];
+  construirBloque('PROYECTOS', tareas.filter((t) => !t.es_libre), lineas);
+  construirBloque('TAREAS', tareas.filter((t) => t.es_libre), lineas);
   return lineas.join('\n');
 }
 

@@ -24,8 +24,15 @@ export function useMiDia() {
     return t.ultimoAvance?.fecha === hoyISO();
   }
 
-  // Tareas En Curso que TODAVÍA no tienen un avance con fecha de hoy.
-  const pendientes = computed(() => tareas.value.filter((t) => !tieneAvanceHoy(t)));
+  // Creada hoy mismo: recién nacida, todavía no hay nada que reportar.
+  function creadaHoy(t) {
+    return t.creado_en?.slice(0, 10) === hoyISO();
+  }
+
+  // Tareas En Curso que TODAVÍA no tienen un avance con fecha de hoy, y que
+  // ya llevan al menos 1 día creadas (si se creó hoy, no aplica exigir
+  // reporte de avance el mismo día).
+  const pendientes = computed(() => tareas.value.filter((t) => !tieneAvanceHoy(t) && !creadaHoy(t)));
 
   return { tareas, cargado, pendientes, cargar, limpiar, tieneAvanceHoy };
 }

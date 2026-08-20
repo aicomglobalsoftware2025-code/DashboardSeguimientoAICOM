@@ -82,6 +82,7 @@ db.exec(`
     estado_cambiado_en TEXT NOT NULL DEFAULT (datetime('now')),
     es_libre       INTEGER NOT NULL DEFAULT 0,
     fecha_matricula TEXT,
+    creado_en      TEXT NOT NULL DEFAULT (datetime('now')),
     CHECK (es_libre = 1 OR proyecto_id IS NOT NULL),
     FOREIGN KEY (proyecto_id, sistema_id) REFERENCES proyecto_sistema(proyecto_id, sistema_id)
   );
@@ -208,6 +209,19 @@ if (infoSistemaId?.notnull === 1) {
 const columnasTareaLibre = db.prepare('PRAGMA table_info(tarea)').all().map((c) => c.name);
 if (!columnasTareaLibre.includes('es_libre')) db.exec('ALTER TABLE tarea ADD COLUMN es_libre INTEGER NOT NULL DEFAULT 0');
 if (!columnasTareaLibre.includes('fecha_matricula')) db.exec('ALTER TABLE tarea ADD COLUMN fecha_matricula TEXT');
+
+// creado_en: fecha de creación real de la tarea (distinta de
+// estado_cambiado_en, que se pisa cada vez que cambia el estado). Sirve para
+// que el banner de "Mi día" no exija reportar avance el mismo día en que la
+// tarea nació. ALTER TABLE no admite datetime('now') como DEFAULT no
+// constante, así que se agrega sin default y se completa aparte. Para las
+// filas YA existentes no se conoce la fecha real de creación: se backfillea
+// con una fecha claramente pasada (no 'now') para que no aparenten "creadas
+// hoy" y desaparezcan del banner justo el día de esta migración.
+if (!columnasTareaLibre.includes('creado_en')) {
+  db.exec('ALTER TABLE tarea ADD COLUMN creado_en TEXT');
+  db.exec("UPDATE tarea SET creado_en = '2000-01-01 00:00:00' WHERE creado_en IS NULL");
+}
 
 // tarea.proyecto_id debe poder ser NULL (solo para tareas libres), pero
 // nació NOT NULL, y el CHECK (es_libre = 1 OR proyecto_id IS NOT NULL) es un

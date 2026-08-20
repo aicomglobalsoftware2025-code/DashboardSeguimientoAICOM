@@ -68,7 +68,7 @@ export const api = {
     crear: (datos) => peticion('/tareas', { method: 'POST', body: JSON.stringify(datos) }),
     actualizar: (id, datos) => peticion(`/tareas/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/tareas/${id}`, { method: 'DELETE' }),
-    jiraKeysUsados: () => peticion('/tareas/jira-keys'),
+    jiraImportadas: () => peticion('/tareas/jira-importadas'),
     miDia: () => peticion('/tareas/mi-dia'),
     miDaily: (desde) => peticion(`/tareas/mi-daily?desde=${encodeURIComponent(desde)}`),
     misLibres: () => peticion('/tareas/mis-libres'),
@@ -80,7 +80,11 @@ export const api = {
   },
 
   jira: {
-    issues: (correo, espacio) => peticion(`/jira/issues?correo=${encodeURIComponent(correo)}&espacio=${encodeURIComponent(espacio)}`),
+    issues: (correo, espacio, clavesSeguidas) => {
+      const params = new URLSearchParams({ correo, espacio });
+      if (clavesSeguidas?.length) params.set('clavesSeguidas', clavesSeguidas.join(','));
+      return peticion(`/jira/issues?${params.toString()}`);
+    },
   },
 
   avances: {
