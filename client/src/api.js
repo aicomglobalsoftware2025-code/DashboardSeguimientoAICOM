@@ -122,6 +122,7 @@ export const api = {
   clientes: {
     listar: () => peticion('/clientes'),
     tablero: () => peticion('/clientes/tablero'),
+    cronograma: (id) => peticion(`/clientes/${id}/tareas`),
     crear: (datos) => peticion('/clientes', { method: 'POST', body: JSON.stringify(datos) }),
     actualizar: (id, datos) => peticion(`/clientes/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/clientes/${id}`, { method: 'DELETE' }),

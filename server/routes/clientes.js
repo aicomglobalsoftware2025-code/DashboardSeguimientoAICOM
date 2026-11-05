@@ -19,6 +19,20 @@ clientesRouter.get('/', identidad, (req, res) => {
   `).all());
 });
 
+// "Solo lo asignado" (Paso 5): ids de proyectos de cliente que un no-PM puede
+// ver — es responsable del proyecto o tiene alguna tarea/subtarea en él.
+// Devuelve null para el PM (= ve todo). Compartido por /tablero y /:id/tareas.
+function proyectosVisiblesPara(usuario) {
+  if (usuario.rol === 'PM') return null;
+  return new Set(db.prepare(`
+    SELECT DISTINCT p.id
+    FROM proyecto p
+    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0
+    WHERE p.cliente_id IS NOT NULL
+      AND (p.responsable_id = @usuarioId OR t.responsable_id = @usuarioId)
+  `).all({ usuarioId: usuario.id }).map((f) => f.id));
+}
+
 // Inicio del módulo por Cliente: clientes ACTIVOS + sus proyectos + cuántas
 // tareas hay en cada estado por proyecto (para la barra de avance). Una
 // consulta para proyectos+conteos y se arma el árbol en JS (como en
@@ -33,13 +47,7 @@ clientesRouter.get('/tablero', identidad, (req, res) => {
   const filtroTarea = esPM ? '' : 'AND t.responsable_id = @usuarioId';
   const params = { usuarioId: req.usuario.id };
   const argsTarea = esPM ? [] : [params]; // sin parámetros nombrados si es PM
-  const visibles = esPM ? null : new Set(db.prepare(`
-    SELECT DISTINCT p.id
-    FROM proyecto p
-    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0
-    WHERE p.cliente_id IS NOT NULL
-      AND (p.responsable_id = @usuarioId OR t.responsable_id = @usuarioId)
-  `).all(params).map((f) => f.id));
+  const visibles = proyectosVisiblesPara(req.usuario);
 
   const filas = db.prepare(`
     SELECT
@@ -92,6 +100,51 @@ clientesRouter.get('/tablero', identidad, (req, res) => {
   }));
   // Un no-PM solo ve clientes donde tiene al menos un proyecto visible.
   res.json(esPM ? resultado : resultado.filter((c) => c.proyectos.length > 0));
+});
+
+// Cronograma unificado del cliente: todas las tareas de todos sus proyectos
+// (contenedor de asistencias primero), agrupadas por proyecto, con subtareas
+// anidadas. Mismo formato que /api/sistemas/:id/tareas. Un no-PM solo recibe
+// los proyectos donde participa (403 si no participa en ninguno).
+clientesRouter.get('/:id/tareas', identidad, (req, res) => {
+  const cliente = db.prepare('SELECT * FROM cliente WHERE id = ?').get(req.params.id);
+  if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
+
+  const visibles = proyectosVisiblesPara(req.usuario);
+  const proyectos = db.prepare(`
+    SELECT * FROM proyecto WHERE cliente_id = ?
+    ORDER BY es_asistencias DESC, orden, nombre
+  `).all(req.params.id).filter((p) => !visibles || visibles.has(p.id));
+  if (visibles && proyectos.length === 0) {
+    return res.status(403).json({ error: 'No tienes tareas asignadas en este cliente.' });
+  }
+
+  const ids = proyectos.map((p) => p.id);
+  const todasLasTareas = ids.length
+    ? db.prepare(`
+        SELECT * FROM tarea
+        WHERE es_libre = 0 AND proyecto_id IN (${ids.map(() => '?').join(',')})
+        ORDER BY proyecto_id, orden, id
+      `).all(...ids)
+    : [];
+
+  // Anida subtareas dentro de su tarea padre (un solo nivel).
+  const subtareasPorPadre = new Map();
+  for (const t of todasLasTareas) {
+    if (t.tarea_padre_id) {
+      if (!subtareasPorPadre.has(t.tarea_padre_id)) subtareasPorPadre.set(t.tarea_padre_id, []);
+      subtareasPorPadre.get(t.tarea_padre_id).push(t);
+    }
+  }
+  const tareasRaiz = todasLasTareas
+    .filter((t) => !t.tarea_padre_id)
+    .map((t) => ({ ...t, subtareas: subtareasPorPadre.get(t.id) ?? [] }));
+
+  res.json({
+    cliente,
+    proyectos,
+    tareasPorProyecto: proyectos.map((p) => ({ proyecto: p, tareas: tareasRaiz.filter((t) => t.proyecto_id === p.id) })),
+  });
 });
 
 // Crear cliente + su proyecto contenedor en UNA transacción (como BEGIN TRAN

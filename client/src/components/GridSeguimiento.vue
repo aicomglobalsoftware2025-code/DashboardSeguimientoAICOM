@@ -13,7 +13,10 @@ import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 // de UN sistema). Cada grupo trae proyectoId/sistemaId ya resueltos por el
 // padre, así este componente no necesita saber qué representa "grupo".
 const props = defineProps({
-  grupos: { type: Array, required: true }, // [{ id, nombre, tareas, proyectoId, sistemaId, sinAgregar? }]
+  // seccion? (opcional): agrupación de 2º nivel. Cuando cambia respecto al grupo
+  // anterior, se pinta una fila de sección encima (ej. cronograma de cliente:
+  // sección = proyecto, grupo = aplicación). Sin seccion: comportamiento de siempre.
+  grupos: { type: Array, required: true }, // [{ id, nombre, tareas, proyectoId, sistemaId, sinAgregar?, seccion? }]
   estados: { type: Array, required: true },
   responsables: { type: Array, required: true },
   basesRango: { type: Array, default: () => [] }, // [{inicio, fin}] para el modo "rango total"
@@ -283,8 +286,12 @@ watch(versionTrabajandoAhora, () => emit('cambio'));
       </thead>
       <tbody>
         <template v-if="modoAgrupado">
-          <template v-for="grupo in gruposFiltrados" :key="grupo.id">
-            <tr class="fila-grupo">
+          <template v-for="(grupo, i) in gruposFiltrados" :key="grupo.id">
+            <tr v-if="grupo.seccion && grupo.seccion !== gruposFiltrados[i - 1]?.seccion" class="fila-seccion">
+              <td class="titulo-seccion sticky sticky-1" colspan="4">{{ grupo.seccion }}</td>
+              <td :colspan="columnas.dias.length" class="relleno-seccion"></td>
+            </tr>
+            <tr class="fila-grupo" :class="{ 'con-seccion': grupo.seccion }">
               <td class="titulo-grupo sticky sticky-1" colspan="4">
                 {{ grupo.nombre }}
                 <!-- sinAgregar: grupos que solo se llenan desde fuera (ej. asistencias de Jira). -->
@@ -499,6 +506,22 @@ th.sticky.esquina {
 }
 .relleno-grupo {
   background: var(--bg-suave);
+}
+/* Fila de sección (2º nivel de agrupación, prop opcional grupo.seccion). */
+.fila-seccion .titulo-seccion,
+.relleno-seccion {
+  background: #FCE4EC;
+}
+.fila-seccion .titulo-seccion {
+  color: var(--accent);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  z-index: 2;
+}
+.fila-grupo.con-seccion .titulo-grupo {
+  padding-left: 1.25rem;
+  font-weight: 600;
 }
 .vacio-fila {
   opacity: 0.7;

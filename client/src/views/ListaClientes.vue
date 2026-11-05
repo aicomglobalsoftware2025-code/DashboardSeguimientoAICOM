@@ -83,6 +83,10 @@ function abrirResumen(cliente) {
   modalResumenRef.value.abrir(cliente ? { clienteId: cliente.id } : {});
 }
 
+function abrirCronograma(id) {
+  router.push({ name: 'cliente-cronograma', params: { id } });
+}
+
 function abrirProyecto(id) {
   router.push({ name: 'detalle-proyecto', params: { id } });
 }
@@ -130,7 +134,9 @@ async function nuevoProyecto(cliente) {
         <article v-for="c in tarjetas" :key="c.id" class="tarjeta-cliente">
           <header class="cabecera">
             <div>
-              <h3>{{ c.nombre }}</h3>
+              <h3>
+                <button class="nombre-cliente" title="Ver el cronograma de todas sus tareas" @click="abrirCronograma(c.id)">{{ c.nombre }}</button>
+              </h3>
               <span v-if="c.organizacion_jira" class="org">Jira: {{ c.organizacion_jira }}</span>
             </div>
             <span class="porcentaje" :title="`${c.porcentaje}% de las tareas finalizadas`">{{ c.porcentaje }}%</span>
@@ -221,7 +227,19 @@ async function nuevoProyecto(cliente) {
 }
 .cabecera h3 {
   margin: 0;
+}
+.nombre-cliente {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
   color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.nombre-cliente:hover {
+  text-decoration: underline;
 }
 .org {
   font-size: 0.75rem;

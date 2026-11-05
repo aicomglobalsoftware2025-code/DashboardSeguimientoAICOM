@@ -11,6 +11,7 @@ import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
 import AdminClientes from './views/AdminClientes.vue';
 import AsistenciasJira from './views/AsistenciasJira.vue';
+import ClienteCronograma from './views/ClienteCronograma.vue';
 import Login from './views/Login.vue';
 import { useSesion } from './composables/useSesion.js';
 import { usePermisos } from './composables/usePermisos.js';
@@ -30,6 +31,7 @@ export const router = createRouter({
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
     { path: '/admin/clientes', name: 'admin-clientes', component: AdminClientes },
+    { path: '/clientes/:id/cronograma', name: 'cliente-cronograma', component: ClienteCronograma, props: true },
     { path: '/asistencias-jira', name: 'asistencias-jira', component: AsistenciasJira, meta: { soloPM: true } },
   ],
 });
