@@ -86,6 +86,7 @@ export const api = {
   },
 
   jira: {
+    urlBase: () => peticion('/jira/url-base'),
     asistenciasCliente: (clienteId, clavesSeguidas) => {
       const params = new URLSearchParams({ clienteId });
       if (clavesSeguidas?.length) params.set('clavesSeguidas', clavesSeguidas.join(','));

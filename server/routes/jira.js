@@ -142,6 +142,14 @@ jiraRouter.get('/issues', identidad, async (req, res) => {
   }
 });
 
+// GET /api/jira/url-base: solo la dirección de Jira (JIRA_URL del .env), para
+// que el frontend arme el enlace "ver en Jira" de una tarea importada. Nunca
+// expone credenciales. url null si Jira no está configurado.
+jiraRouter.get('/url-base', identidad, (req, res) => {
+  const url = (process.env.JIRA_URL || '').replace(/\/+$/, '');
+  res.json({ url: url || null });
+});
+
 // GET /api/jira/asistencias-cliente?clienteId=...&clavesSeguidas=...
 // Módulo por Cliente: TODAS las asistencias abiertas del espacio de
 // asistencias (PA) de la Organización de Jira del cliente, sin filtrar por

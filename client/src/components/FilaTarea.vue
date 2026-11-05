@@ -5,9 +5,13 @@ import { formatoCorto } from '../fechas.js';
 import { usePermisos } from '../composables/usePermisos.js';
 import { useSesion } from '../composables/useSesion.js';
 import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
+import { useJiraUrl } from '../composables/useJiraUrl.js';
 
 const { esPM } = usePermisos();
 const { usuario } = useSesion();
+// Enlace ↗ a Jira en tareas importadas (jira_key). El clic en el TÍTULO sigue
+// abriendo la bitácora; el ↗ es un enlace aparte a una pestaña nueva.
+const { urlDeIssue } = useJiraUrl();
 const { pedirMarcar, pedirSoltar } = useTrabajandoAhora();
 
 // Fragmento con más de una <tr> raíz: la propia tarea + una <tr> por cada
@@ -71,6 +75,14 @@ function onCambiarResponsable(tarea, ev) {
           <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
         </select>
         <span class="titulo" :class="{ 'con-hijos': tarea.subtareas.length }" :title="tarea.titulo" @click="emit('abrir-bitacora', tarea)">{{ tarea.titulo }}</span>
+        <a
+          v-if="urlDeIssue(tarea.jira_key)"
+          class="enlace-jira"
+          :href="urlDeIssue(tarea.jira_key)"
+          target="_blank"
+          rel="noopener"
+          :title="`Ver ${tarea.jira_key} en Jira`"
+        >↗</a>
         <span v-if="tarea.trabajando_ahora" class="marca-trabajando-ahora" title="Trabajando ahora">🔥</span>
       </span>
       <span class="botones">
@@ -102,6 +114,14 @@ function onCambiarResponsable(tarea, ev) {
             <option v-for="e in estados" :key="e.id" :value="e.id">{{ e.nombre }}</option>
           </select>
           <span class="titulo" :title="sub.titulo" @click="emit('abrir-bitacora', sub)">{{ sub.titulo }}</span>
+          <a
+            v-if="urlDeIssue(sub.jira_key)"
+            class="enlace-jira"
+            :href="urlDeIssue(sub.jira_key)"
+            target="_blank"
+            rel="noopener"
+            :title="`Ver ${sub.jira_key} en Jira`"
+          >↗</a>
           <span v-if="sub.trabajando_ahora" class="marca-trabajando-ahora" title="Trabajando ahora">🔥</span>
         </span>
         <span class="botones">
@@ -171,6 +191,17 @@ function onCambiarResponsable(tarea, ev) {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+.enlace-jira {
+  flex-shrink: 0;
+  margin-left: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: #2563EB;
+}
+.enlace-jira:hover {
+  text-decoration: underline;
 }
 .titulo:hover {
   text-decoration: underline;

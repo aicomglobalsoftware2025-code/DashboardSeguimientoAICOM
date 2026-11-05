@@ -5,6 +5,7 @@ import { hoyISO } from '../fechas.js';
 import { useSesion } from '../composables/useSesion.js';
 import { usePermisos } from '../composables/usePermisos.js';
 import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
+import { useJiraUrl } from '../composables/useJiraUrl.js';
 
 // Bitácora de avances de una tarea: panel lateral (no modal centrado) para
 // no tapar el cronograma mientras está abierto.
@@ -31,6 +32,7 @@ function estiloTipo(tipo) {
 
 const visible = ref(false);
 const tarea = ref(null);
+const { urlDeIssue } = useJiraUrl();
 const avances = ref([]);
 const cargando = ref(false);
 const error = ref(null);
@@ -146,6 +148,15 @@ async function borrar(avance) {
         <h2 :title="tarea?.titulo">{{ tarea?.titulo }}</h2>
         <button @click="cerrar" aria-label="Cerrar">✕</button>
       </header>
+
+      <!-- Tarea importada de Jira: enlace para ver el issue completo allá. -->
+      <a
+        v-if="urlDeIssue(tarea?.jira_key)"
+        class="enlace-jira-drawer"
+        :href="urlDeIssue(tarea.jira_key)"
+        target="_blank"
+        rel="noopener"
+      >{{ tarea.jira_key }} ↗ Ver en Jira</a>
 
       <div v-if="tarea?.trabajando_ahora || puedeMarcar()" class="fila-trabajando-ahora">
         <span v-if="tarea.trabajando_ahora" class="marca-trabajando-ahora">🔥 Trabajando ahora</span>
@@ -322,5 +333,16 @@ header h2 {
   margin: 0;
   font-size: 0.85rem;
   white-space: pre-wrap;
+}
+.enlace-jira-drawer {
+  display: inline-block;
+  margin: 0.25rem 1rem 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #2563EB;
+  text-decoration: none;
+}
+.enlace-jira-drawer:hover {
+  text-decoration: underline;
 }
 </style>
