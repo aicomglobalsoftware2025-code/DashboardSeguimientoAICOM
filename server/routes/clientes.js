@@ -18,6 +18,47 @@ clientesRouter.get('/', identidad, (req, res) => {
   `).all());
 });
 
+// Inicio del módulo por Cliente: clientes ACTIVOS + sus proyectos + cuántas
+// tareas hay en cada estado por proyecto (para la barra de avance). Una
+// consulta para proyectos+conteos y se arma el árbol en JS (como en
+// /responsables/equipo), en vez de una consulta por cliente.
+clientesRouter.get('/tablero', identidad, (req, res) => {
+  const clientes = db.prepare('SELECT * FROM cliente WHERE activo = 1 ORDER BY orden, nombre').all();
+
+  const filas = db.prepare(`
+    SELECT
+      p.id, p.nombre, p.estado, p.cliente_id, p.es_asistencias, p.orden,
+      e.id AS estado_id, e.nombre AS estado_nombre, e.color AS estado_color, e.orden AS estado_orden,
+      COUNT(t.id) AS cantidad
+    FROM proyecto p
+    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0
+    LEFT JOIN estado e ON e.id = t.estado_id
+    WHERE p.cliente_id IS NOT NULL
+    GROUP BY p.id, e.id
+    ORDER BY p.es_asistencias DESC, p.orden, p.nombre, e.orden
+  `).all();
+
+  const proyectos = new Map();
+  for (const f of filas) {
+    if (!proyectos.has(f.id)) {
+      proyectos.set(f.id, {
+        id: f.id, nombre: f.nombre, estado: f.estado, cliente_id: f.cliente_id,
+        es_asistencias: f.es_asistencias, porEstado: [], totalTareas: 0,
+      });
+    }
+    if (f.estado_id) {
+      const p = proyectos.get(f.id);
+      p.porEstado.push({ id: f.estado_id, nombre: f.estado_nombre, color: f.estado_color, orden: f.estado_orden, cantidad: f.cantidad });
+      p.totalTareas += f.cantidad;
+    }
+  }
+
+  res.json(clientes.map((c) => ({
+    ...c,
+    proyectos: [...proyectos.values()].filter((p) => p.cliente_id === c.id),
+  })));
+});
+
 // Crear cliente + su proyecto contenedor en UNA transacción (como BEGIN TRAN
 // en SQL Server): si falla cualquiera de los dos INSERT, no queda nada a medias.
 const crearClienteConContenedor = db.transaction((nombre, organizacion_jira, activo, orden) => {

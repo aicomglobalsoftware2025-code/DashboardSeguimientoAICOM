@@ -67,11 +67,26 @@ const sistemasDelProyecto = computed(() =>
 const modalSincronizarJira = ref(null);
 
 // --- Editar proyecto (nombre + fechas base del eje + responsable) ---
+// Módulo por Cliente: un proyecto de cliente además elige sus Productos
+// (sistemas vinculados) aquí, porque el contenedor de asistencias nace sin
+// ninguno. En proyectos por Producto esto no se muestra (sin cambios).
+const esDeCliente = computed(() => !!proyecto.value?.cliente_id);
+const catalogoProductos = ref([]);
+const productosMarcados = ref([]);
 const mostrarModalProyecto = ref(false);
 const formProyecto = ref({ nombre: '', inicio: '', fin: '', responsable_id: '', estado: 'Activo' });
 const ESTADOS_PROYECTO = ['Activo', 'Inactivo', 'Finalizado'];
 
-function abrirEditarProyecto() {
+async function abrirEditarProyecto() {
+  if (esDeCliente.value) {
+    try {
+      catalogoProductos.value = await api.sistemas.listar();
+    } catch (e) {
+      alert(e.message);
+      return;
+    }
+    productosMarcados.value = sistemasDelProyecto.value.map((s) => s.id);
+  }
   formProyecto.value = {
     nombre: proyecto.value.nombre,
     inicio: proyecto.value.inicio ?? '',
@@ -93,6 +108,22 @@ async function guardarProyecto() {
       responsable_id: formProyecto.value.responsable_id || null,
       estado: formProyecto.value.estado,
     });
+    if (esDeCliente.value) {
+      // Diferencia entre lo vinculado y lo marcado. Desvincular falla si el
+      // producto ya tiene tareas en este proyecto (FK) — se avisa y se sigue.
+      const actuales = sistemasDelProyecto.value.map((s) => s.id);
+      for (const id of productosMarcados.value.filter((x) => !actuales.includes(x))) {
+        await api.proyectos.vincularSistema(props.id, id);
+      }
+      for (const id of actuales.filter((x) => !productosMarcados.value.includes(x))) {
+        try {
+          await api.proyectos.desvincularSistema(props.id, id);
+        } catch (e) {
+          const nombre = catalogoProductos.value.find((s) => s.id === id)?.nombre ?? id;
+          alert(`No se quitó el producto ${nombre}: ${e.message}`);
+        }
+      }
+    }
     mostrarModalProyecto.value = false;
     await cargar();
   } catch (e) {
@@ -106,7 +137,10 @@ async function guardarProyecto() {
     <button class="volver" @click="router.back()">← Volver</button>
 
     <div class="encabezado">
-      <h2>{{ proyecto.nombre }}</h2>
+      <div>
+        <p v-if="proyecto.cliente_nombre" class="cliente-cabecera">Cliente: {{ proyecto.cliente_nombre }}</p>
+        <h2>{{ proyecto.nombre }}</h2>
+      </div>
       <div class="datos-proyecto">
         <ChipEstadoProyecto :estado="proyecto.estado" />
         <span v-if="responsableDelProyecto" class="chip-responsable" :style="{ backgroundColor: responsableDelProyecto.color }">
@@ -142,7 +176,7 @@ async function guardarProyecto() {
     <ModalDialogo v-if="mostrarModalProyecto" titulo="Editar proyecto" @cerrar="mostrarModalProyecto = false">
       <form @submit.prevent="guardarProyecto">
         <p>
-          <label>Nombre<br /><input v-model="formProyecto.nombre" required autofocus /></label>
+          <label>Nombre<br /><input v-model="formProyecto.nombre" required autofocus :disabled="!!proyecto.es_asistencias" /></label>
         </p>
         <p class="fila-fechas">
           <label>Inicio<br /><input type="date" v-model="formProyecto.inicio" /></label>
@@ -163,6 +197,13 @@ async function guardarProyecto() {
             <select v-model="formProyecto.estado">
               <option v-for="e in ESTADOS_PROYECTO" :key="e" :value="e">{{ e }}</option>
             </select>
+          </label>
+        </p>
+        <p v-if="esDeCliente">
+          Productos<br />
+          <label v-for="s in catalogoProductos" :key="s.id" class="opcion-producto">
+            <input type="checkbox" :value="s.id" v-model="productosMarcados" />
+            {{ s.nombre }}
           </label>
         </p>
         <div class="acciones-formulario">
@@ -217,6 +258,16 @@ async function guardarProyecto() {
 .fila-fechas {
   display: flex;
   gap: 1rem;
+}
+.cliente-cabecera {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.opcion-producto {
+  display: block;
+  padding: 0.15rem 0;
 }
 .acciones-formulario {
   display: flex;

@@ -11,6 +11,9 @@ import { hoyISO, finDeMesActualISO } from '../fechas.js';
 // sistema) se deriva después solo de cuántos quedaron vinculados.
 const props = defineProps({
   sistemaPreseleccionado: { type: [Number, String], default: null },
+  // Módulo por Cliente: si viene, el proyecto nace de ese cliente y los
+  // sistemas se presentan como "Productos" (mismo dato, otra etiqueta).
+  cliente: { type: Object, default: null },
 });
 const emit = defineEmits(['creado']);
 
@@ -55,6 +58,7 @@ async function crear() {
       inicio: inicio.value || null,
       fin: fin.value || null,
       responsable_id: responsableId.value || null,
+      cliente_id: props.cliente?.id ?? null,
     });
     // El endpoint de creación solo guarda el nombre; los vínculos a sistema
     // se hacen con llamadas separadas al endpoint ya existente de vincular.
@@ -70,7 +74,7 @@ async function crear() {
 </script>
 
 <template>
-  <ModalDialogo v-if="mostrar" titulo="Nuevo proyecto" @cerrar="mostrar = false">
+  <ModalDialogo v-if="mostrar" :titulo="cliente ? `Nuevo proyecto de ${cliente.nombre}` : 'Nuevo proyecto'" @cerrar="mostrar = false">
     <form @submit.prevent="crear">
       <p>
         <label>Nombre<br /><input v-model="nombre" autofocus required /></label>
@@ -89,7 +93,8 @@ async function crear() {
         </label>
       </p>
       <p>
-        Sistemas <span class="ayuda">(opcional — sin ninguno marcado queda como "sin sistema")</span><br />
+        <template v-if="cliente">Productos <span class="ayuda">(los que toca este proyecto)</span></template>
+        <template v-else>Sistemas <span class="ayuda">(opcional — sin ninguno marcado queda como "sin sistema")</span></template><br />
         <label v-for="s in sistemasCatalogo" :key="s.id" class="opcion-sistema">
           <input type="checkbox" :value="s.id" v-model="sistemasMarcados" />
           {{ s.nombre }}

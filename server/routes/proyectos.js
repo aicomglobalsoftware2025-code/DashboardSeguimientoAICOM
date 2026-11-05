@@ -40,7 +40,11 @@ proyectosRouter.get('/', (req, res) => {
 
 // GET /api/proyectos/:id  -> proyecto + sistemas vinculados + tareas agrupadas por sistema
 proyectosRouter.get('/:id', (req, res) => {
-  const proyecto = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
+  const proyecto = db.prepare(`
+    SELECT p.*, c.nombre AS cliente_nombre
+    FROM proyecto p LEFT JOIN cliente c ON c.id = p.cliente_id
+    WHERE p.id = ?
+  `).get(req.params.id);
   if (!proyecto) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
   const sistemas = db.prepare(`
@@ -79,13 +83,19 @@ proyectosRouter.get('/:id', (req, res) => {
 });
 
 proyectosRouter.post('/', identidad, soloPM, (req, res) => {
-  const { nombre, inicio = null, fin = null, responsable_id = null, orden = 0 } = req.body;
+  const { nombre, inicio = null, fin = null, responsable_id = null, orden = 0, cliente_id = null } = req.body;
   if (!nombre) return res.status(400).json({ error: 'nombre es obligatorio' });
+  // Módulo por Cliente: un proyecto con cliente_id es de ese cliente. El
+  // contenedor de asistencias (es_asistencias) NO se crea por aquí, solo
+  // junto con el cliente (routes/clientes.js).
+  if (cliente_id && !db.prepare('SELECT id FROM cliente WHERE id = ?').get(cliente_id)) {
+    return res.status(400).json({ error: 'cliente_id inválido' });
+  }
   // Un proyecto nuevo SIEMPRE nace 'Activo': no se acepta 'estado' del
   // cliente aquí (ni se incluye en el INSERT), usa el DEFAULT de la columna.
 
   try {
-    const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, responsable_id, orden) VALUES (?, ?, ?, ?, ?)').run(nombre, inicio, fin, responsable_id, orden);
+    const info = db.prepare('INSERT INTO proyecto (nombre, inicio, fin, responsable_id, orden, cliente_id) VALUES (?, ?, ?, ?, ?, ?)').run(nombre, inicio, fin, responsable_id, orden, cliente_id);
     res.status(201).json(db.prepare('SELECT * FROM proyecto WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (e.message.includes('UNIQUE constraint failed')) {
@@ -99,6 +109,11 @@ proyectosRouter.put('/:id', identidad, soloPM, (req, res) => {
   const { nombre, inicio, fin, responsable_id, estado, orden } = req.body;
   const existente = db.prepare('SELECT * FROM proyecto WHERE id = ?').get(req.params.id);
   if (!existente) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  // El nombre del contenedor de asistencias lo gobierna su cliente.
+  if (existente.es_asistencias && nombre !== undefined && nombre !== existente.nombre) {
+    return res.status(400).json({ error: 'El proyecto de asistencias se renombra cambiando el nombre del cliente.' });
+  }
 
   if (estado !== undefined && !ESTADOS_PROYECTO_VALIDOS.includes(estado)) {
     return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS_PROYECTO_VALIDOS.join(', ')}` });
@@ -124,6 +139,10 @@ proyectosRouter.put('/:id', identidad, soloPM, (req, res) => {
 });
 
 proyectosRouter.delete('/:id', identidad, soloPM, (req, res) => {
+  const existente = db.prepare('SELECT es_asistencias FROM proyecto WHERE id = ?').get(req.params.id);
+  if (existente?.es_asistencias) {
+    return res.status(400).json({ error: 'El proyecto de asistencias solo se borra junto con su cliente.' });
+  }
   db.prepare('DELETE FROM proyecto WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
