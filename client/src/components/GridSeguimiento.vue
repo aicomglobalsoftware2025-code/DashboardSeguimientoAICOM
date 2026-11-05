@@ -19,6 +19,9 @@ const props = defineProps({
   basesRango: { type: Array, default: () => [] }, // [{inicio, fin}] para el modo "rango total"
   siempreAgrupar: { type: Boolean, default: false },
   etiquetaRangoTotal: { type: String, default: 'Rango del proyecto' },
+  // Módulo por Cliente: el responsable (no PM) arranca viendo solo lo suyo,
+  // pero puede pasar a "Ver todo". Por defecto false = comportamiento de siempre.
+  soloMiasAlInicio: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['cambio']);
@@ -29,7 +32,7 @@ const modoAgrupado = computed(() => props.siempreAgrupar || props.grupos.length 
 // datos, permisos, ni el eje de tiempo (por eso todasLasTareas, usado por el
 // rango "total", sigue leyendo de props.grupos SIN filtrar más abajo).
 const { usuario } = useSesion();
-const soloMisTareas = ref(false);
+const soloMisTareas = ref(props.soloMiasAlInicio);
 
 // Una tarea raíz se muestra si es del usuario, O si alguna de sus subtareas
 // lo es (para no dejarla huérfana). Las subtareas visibles de una tarea

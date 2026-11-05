@@ -40,13 +40,25 @@ proyectosRouter.get('/', (req, res) => {
 });
 
 // GET /api/proyectos/:id  -> proyecto + sistemas vinculados + tareas agrupadas por sistema
-proyectosRouter.get('/:id', (req, res) => {
+proyectosRouter.get('/:id', identidad, (req, res) => {
   const proyecto = db.prepare(`
     SELECT p.*, c.nombre AS cliente_nombre
     FROM proyecto p LEFT JOIN cliente c ON c.id = p.cliente_id
     WHERE p.id = ?
   `).get(req.params.id);
   if (!proyecto) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  // Paso 5 — "solo lo asignado": un no-PM trabaja siempre en modo Cliente y
+  // solo abre proyectos de cliente donde es responsable o tiene tareas
+  // (mismo criterio que /api/clientes/tablero). El PM abre cualquiera.
+  if (req.usuario.rol !== 'PM') {
+    const participa = proyecto.cliente_id && (
+      proyecto.responsable_id === req.usuario.id ||
+      db.prepare('SELECT 1 FROM tarea WHERE proyecto_id = ? AND responsable_id = ? AND es_libre = 0 LIMIT 1')
+        .get(proyecto.id, req.usuario.id)
+    );
+    if (!participa) return res.status(403).json({ error: 'No tienes tareas asignadas en este proyecto.' });
+  }
 
   const sistemas = db.prepare(`
     SELECT s.* FROM sistema s

@@ -26,18 +26,33 @@ clientesRouter.get('/', identidad, (req, res) => {
 clientesRouter.get('/tablero', identidad, (req, res) => {
   const clientes = db.prepare('SELECT * FROM cliente WHERE activo = 1 ORDER BY orden, nombre').all();
 
+  // Paso 5 — "solo lo asignado": un no-PM ve solo los proyectos donde es
+  // responsable del proyecto o tiene alguna tarea/subtarea, y los conteos
+  // (barra y pendientes) cuentan SOLO sus tareas. El PM ve todo.
+  const esPM = req.usuario.rol === 'PM';
+  const filtroTarea = esPM ? '' : 'AND t.responsable_id = @usuarioId';
+  const params = { usuarioId: req.usuario.id };
+  const argsTarea = esPM ? [] : [params]; // sin parámetros nombrados si es PM
+  const visibles = esPM ? null : new Set(db.prepare(`
+    SELECT DISTINCT p.id
+    FROM proyecto p
+    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0
+    WHERE p.cliente_id IS NOT NULL
+      AND (p.responsable_id = @usuarioId OR t.responsable_id = @usuarioId)
+  `).all(params).map((f) => f.id));
+
   const filas = db.prepare(`
     SELECT
       p.id, p.nombre, p.estado, p.cliente_id, p.es_asistencias, p.orden,
       e.id AS estado_id, e.nombre AS estado_nombre, e.color AS estado_color, e.orden AS estado_orden,
       COUNT(t.id) AS cantidad
     FROM proyecto p
-    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0
+    LEFT JOIN tarea t ON t.proyecto_id = p.id AND t.es_libre = 0 ${filtroTarea}
     LEFT JOIN estado e ON e.id = t.estado_id
     WHERE p.cliente_id IS NOT NULL
     GROUP BY p.id, e.id
     ORDER BY p.es_asistencias DESC, p.orden, p.nombre, e.orden
-  `).all();
+  `).all(...argsTarea);
 
   // Pendientes (todo lo NO Finalizado) separados en asistencias de Jira vs
   // tareas de proyecto (ver server/asistencias.js).
@@ -49,12 +64,13 @@ clientesRouter.get('/tablero', identidad, (req, res) => {
     FROM tarea t
     JOIN proyecto p ON p.id = t.proyecto_id
     JOIN estado e ON e.id = t.estado_id
-    WHERE p.cliente_id IS NOT NULL AND t.es_libre = 0 AND e.nombre != 'Finalizado'
+    WHERE p.cliente_id IS NOT NULL AND t.es_libre = 0 AND e.nombre != 'Finalizado' ${filtroTarea}
     GROUP BY t.proyecto_id
-  `).all().map((f) => [f.proyecto_id, f]));
+  `).all(...argsTarea).map((f) => [f.proyecto_id, f]));
 
   const proyectos = new Map();
   for (const f of filas) {
+    if (visibles && !visibles.has(f.id)) continue;
     if (!proyectos.has(f.id)) {
       proyectos.set(f.id, {
         id: f.id, nombre: f.nombre, estado: f.estado, cliente_id: f.cliente_id,
@@ -70,10 +86,12 @@ clientesRouter.get('/tablero', identidad, (req, res) => {
     }
   }
 
-  res.json(clientes.map((c) => ({
+  const resultado = clientes.map((c) => ({
     ...c,
     proyectos: [...proyectos.values()].filter((p) => p.cliente_id === c.id),
-  })));
+  }));
+  // Un no-PM solo ve clientes donde tiene al menos un proyecto visible.
+  res.json(esPM ? resultado : resultado.filter((c) => c.proyectos.length > 0));
 });
 
 // Crear cliente + su proyecto contenedor en UNA transacción (como BEGIN TRAN
