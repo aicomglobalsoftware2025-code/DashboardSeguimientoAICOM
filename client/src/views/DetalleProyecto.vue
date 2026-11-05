@@ -6,6 +6,8 @@ import GridSeguimiento from '../components/GridSeguimiento.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import ModalSincronizarJira from '../components/ModalSincronizarJira.vue';
 import SincronizarAsistencias from '../components/SincronizarAsistencias.vue';
+import ModalGenerarResumen from '../components/ModalGenerarResumen.vue';
+import { inicioDeMesActualISO } from '../fechas.js';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -87,6 +89,16 @@ const sistemasParaTarea = computed(() =>
 );
 
 const modalSincronizarJira = ref(null);
+
+// "Avances del proyecto": el resumen de siempre, fijo en este proyecto y
+// desde su fecha de inicio (o inicio de mes si no tiene) hasta hoy.
+const modalResumenRef = ref(null);
+function abrirAvancesProyecto() {
+  modalResumenRef.value.abrir({
+    proyectoId: proyecto.value.id,
+    desde: proyecto.value.inicio || inicioDeMesActualISO(),
+  });
+}
 
 // Módulo por Cliente: en un proyecto de cliente, "Sincronizar con Jira" trae
 // las asistencias por la Organización del cliente (mismo componente que la
@@ -183,6 +195,7 @@ async function guardarProyecto() {
         </span>
         <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
         <button v-if="!esDeCliente || esPM" @click="abrirSincronizar">⇄ Sincronizar con Jira</button>
+        <button @click="abrirAvancesProyecto">📋 Avances del proyecto</button>
         <button v-if="esPM" @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
@@ -259,6 +272,8 @@ async function guardarProyecto() {
         @sincronizado="cargar"
       />
     </ModalDialogo>
+
+    <ModalGenerarResumen ref="modalResumenRef" :proyectos="[{ id: proyecto.id, nombre: proyecto.nombre }]" />
 
     <ModalSincronizarJira
       ref="modalSincronizarJira"

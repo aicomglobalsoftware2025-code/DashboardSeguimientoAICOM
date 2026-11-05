@@ -42,20 +42,31 @@ const alcanceTipo = ref('todos'); // 'todos' | 'proyecto' | 'sistema' | 'cliente
 const proyectoId = ref('');
 const sistemaId = ref('');
 const clienteId = ref('');
+// true cuando se abre desde DENTRO de un proyecto: el alcance queda fijo en
+// ese proyecto (no se muestra el selector de alcance).
+const alcanceFijo = ref(false);
 
 const generando = ref(false);
 const error = ref(null);
 const texto = ref(null);
 const copiado = ref(false);
 
-// opciones.clienteId (opcional): abre ya con ese cliente elegido (botón
-// "Resumen" de la tarjeta del cliente).
+// opciones (todas opcionales):
+//  - clienteId: abre con ese cliente elegido (botón "Resumen" de la tarjeta).
+//  - proyectoId: abre fijo en ese proyecto (botón "Avances del proyecto").
+//  - desde: rango personalizado desde esa fecha hasta hoy.
 function abrir(opciones = {}) {
-  rangoTipo.value = 'hoy';
-  desde.value = hoyISO();
+  if (opciones.desde) {
+    rangoTipo.value = 'personalizado';
+    desde.value = opciones.desde;
+  } else {
+    rangoTipo.value = 'hoy';
+    desde.value = hoyISO();
+  }
   hasta.value = hoyISO();
-  alcanceTipo.value = opciones.clienteId ? 'cliente' : 'todos';
-  proyectoId.value = '';
+  alcanceFijo.value = !!opciones.proyectoId;
+  alcanceTipo.value = opciones.proyectoId ? 'proyecto' : (opciones.clienteId ? 'cliente' : 'todos');
+  proyectoId.value = opciones.proyectoId ?? '';
   sistemaId.value = '';
   clienteId.value = opciones.clienteId ?? '';
   error.value = null;
@@ -181,6 +192,11 @@ async function copiar() {
         <label>Hasta<br /><input type="date" v-model="hasta" :disabled="rangoTipo !== 'personalizado'" /></label>
       </p>
 
+      <p v-if="alcanceFijo">
+        <label>Proyecto</label><br />
+        <strong>{{ etiquetaAlcance() }}</strong>
+      </p>
+      <template v-else>
       <p>
         <label>Alcance</label><br />
         <select v-if="modoCliente" v-model="alcanceTipo">
@@ -221,6 +237,7 @@ async function copiar() {
           </select>
         </label>
       </p>
+      </template>
 
       <div class="acciones-formulario">
         <button
