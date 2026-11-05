@@ -94,6 +94,9 @@ function idEstadoPendiente() {
 // --- Modal de tarea/subtarea ---
 const mostrarModalTarea = ref(false);
 const tareaEnEdicion = ref(null);
+// Campo "Prioridad" oculto por ahora (decisión del PM). El dato se conserva:
+// al editar se reenvía el valor que ya tenía la tarea. Poner en true para mostrarlo.
+const MOSTRAR_PRIORIDAD = false;
 const contexto = ref({ proyectoId: null, sistemaId: null, tareaPadreId: null });
 const formTarea = ref({ titulo: '', responsable_id: '', estado_id: '', inicio: '', fin: '', prioridad: '', sistema_id: '' });
 
@@ -383,7 +386,7 @@ watch(versionTrabajandoAhora, () => emit('cambio'));
         <label>Inicio<br /><input type="date" v-model="formTarea.inicio" /></label>
         <label>Fin<br /><input type="date" v-model="formTarea.fin" /></label>
       </p>
-      <p>
+      <p v-if="MOSTRAR_PRIORIDAD">
         <label>Prioridad<br /><input type="number" v-model="formTarea.prioridad" /></label>
       </p>
       <div class="acciones-formulario">
