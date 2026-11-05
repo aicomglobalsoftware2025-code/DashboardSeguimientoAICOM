@@ -36,6 +36,20 @@ const emit = defineEmits(['cambio']);
 
 const modoAgrupado = computed(() => props.siempreAgrupar || props.grupos.length > 1);
 
+// Expandir/contraer (botón +/−) por grupo ('g:<id>') y por sección
+// ('s:<nombre>'). Solo visual y en memoria: al recargar todo vuelve
+// expandido. Set reemplazado (no mutado) para que Vue detecte el cambio.
+const colapsados = ref(new Set());
+function alternarColapso(clave) {
+  const copia = new Set(colapsados.value);
+  if (copia.has(clave)) copia.delete(clave);
+  else copia.add(clave);
+  colapsados.value = copia;
+}
+function estaColapsado(clave) {
+  return colapsados.value.has(clave);
+}
+
 // Toggle "Ver todo / Solo mis tareas". Es SOLO de visualización: no toca
 // datos, permisos, ni el eje de tiempo (por eso todasLasTareas, usado por el
 // rango "total", sigue leyendo de props.grupos SIN filtrar más abajo).
@@ -288,36 +302,50 @@ watch(versionTrabajandoAhora, () => emit('cambio'));
         <template v-if="modoAgrupado">
           <template v-for="(grupo, i) in gruposFiltrados" :key="grupo.id">
             <tr v-if="grupo.seccion && grupo.seccion !== gruposFiltrados[i - 1]?.seccion" class="fila-seccion">
-              <td class="titulo-seccion sticky sticky-1" colspan="4">{{ grupo.seccion }}</td>
+              <td class="titulo-seccion sticky sticky-1" colspan="4">
+                <button
+                  class="boton-colapso"
+                  :title="estaColapsado('s:' + grupo.seccion) ? 'Expandir' : 'Contraer'"
+                  @click="alternarColapso('s:' + grupo.seccion)"
+                >{{ estaColapsado('s:' + grupo.seccion) ? '+' : '−' }}</button>
+                {{ grupo.seccion }}
+              </td>
               <td :colspan="columnas.dias.length" class="relleno-seccion"></td>
             </tr>
-            <tr class="fila-grupo" :class="{ 'con-seccion': grupo.seccion }">
+            <tr v-if="!estaColapsado('s:' + grupo.seccion)" class="fila-grupo" :class="{ 'con-seccion': grupo.seccion }">
               <td class="titulo-grupo sticky sticky-1" colspan="4">
+                <button
+                  class="boton-colapso"
+                  :title="estaColapsado('g:' + grupo.id) ? 'Expandir' : 'Contraer'"
+                  @click="alternarColapso('g:' + grupo.id)"
+                >{{ estaColapsado('g:' + grupo.id) ? '+' : '−' }}</button>
                 {{ grupo.nombre }}
                 <!-- sinAgregar: grupos que solo se llenan desde fuera (ej. asistencias de Jira). -->
                 <button v-if="!grupo.sinAgregar" @click="abrirNuevaTarea(grupo)">+ agregar</button>
               </td>
               <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
             </tr>
-            <FilaTarea
-              v-for="t in grupo.tareas"
-              :key="t.id"
-              :tarea="t"
-              :dias="columnas.dias"
-              :estados="estados"
-              :responsables="responsables"
-              :hoy-indice="indiceHoy"
-              @editar="abrirEditarTarea"
-              @borrar="borrarTarea"
-              @nueva-subtarea="abrirNuevaSubtarea"
-              @cambiar-estado="cambiarEstadoInline"
-              @cambiar-responsable="cambiarResponsableInline"
-              @cambio="emit('cambio')"
-              @abrir-bitacora="abrirBitacora"
-            />
-            <tr v-if="grupo.tareas.length === 0">
-              <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
-            </tr>
+            <template v-if="!estaColapsado('s:' + grupo.seccion) && !estaColapsado('g:' + grupo.id)">
+              <FilaTarea
+                v-for="t in grupo.tareas"
+                :key="t.id"
+                :tarea="t"
+                :dias="columnas.dias"
+                :estados="estados"
+                :responsables="responsables"
+                :hoy-indice="indiceHoy"
+                @editar="abrirEditarTarea"
+                @borrar="borrarTarea"
+                @nueva-subtarea="abrirNuevaSubtarea"
+                @cambiar-estado="cambiarEstadoInline"
+                @cambiar-responsable="cambiarResponsableInline"
+                @cambio="emit('cambio')"
+                @abrir-bitacora="abrirBitacora"
+              />
+              <tr v-if="grupo.tareas.length === 0">
+                <td :colspan="4 + columnas.dias.length" class="vacio-fila">Sin tareas.</td>
+              </tr>
+            </template>
           </template>
         </template>
 
@@ -506,6 +534,18 @@ th.sticky.esquina {
 }
 .relleno-grupo {
   background: var(--bg-suave);
+}
+/* Botón +/− de expandir/contraer grupo o sección. Ancho fijo para que el
+   nombre no "salte" al cambiar el símbolo. */
+.fila-grupo .titulo-grupo .boton-colapso,
+.fila-seccion .titulo-seccion .boton-colapso {
+  margin: 0 0.4rem 0 0;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  line-height: 1;
+  font-weight: 700;
+  border-radius: 4px;
 }
 /* Fila de sección (2º nivel de agrupación, prop opcional grupo.seccion). */
 .fila-seccion .titulo-seccion,
