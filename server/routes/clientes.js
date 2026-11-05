@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { identidad, soloPM } from '../middleware/identidad.js';
+import { condicionEsAsistencia } from '../asistencias.js';
 
 export const clientesRouter = Router();
 
@@ -38,12 +39,28 @@ clientesRouter.get('/tablero', identidad, (req, res) => {
     ORDER BY p.es_asistencias DESC, p.orden, p.nombre, e.orden
   `).all();
 
+  // Pendientes (todo lo NO Finalizado) separados en asistencias de Jira vs
+  // tareas de proyecto (ver server/asistencias.js).
+  const pendientes = new Map(db.prepare(`
+    SELECT
+      t.proyecto_id,
+      SUM(CASE WHEN ${condicionEsAsistencia('t')} THEN 1 ELSE 0 END) AS asistencias,
+      SUM(CASE WHEN ${condicionEsAsistencia('t')} THEN 0 ELSE 1 END) AS tareas
+    FROM tarea t
+    JOIN proyecto p ON p.id = t.proyecto_id
+    JOIN estado e ON e.id = t.estado_id
+    WHERE p.cliente_id IS NOT NULL AND t.es_libre = 0 AND e.nombre != 'Finalizado'
+    GROUP BY t.proyecto_id
+  `).all().map((f) => [f.proyecto_id, f]));
+
   const proyectos = new Map();
   for (const f of filas) {
     if (!proyectos.has(f.id)) {
       proyectos.set(f.id, {
         id: f.id, nombre: f.nombre, estado: f.estado, cliente_id: f.cliente_id,
         es_asistencias: f.es_asistencias, porEstado: [], totalTareas: 0,
+        asistenciasPendientes: pendientes.get(f.id)?.asistencias ?? 0,
+        tareasPendientes: pendientes.get(f.id)?.tareas ?? 0,
       });
     }
     if (f.estado_id) {

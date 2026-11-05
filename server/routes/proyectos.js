@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { identidad, soloPM } from '../middleware/identidad.js';
+import { esAsistencia } from '../asistencias.js';
 
 export const proyectosRouter = Router();
 
@@ -66,9 +67,19 @@ proyectosRouter.get('/:id', (req, res) => {
       subtareasPorPadre.get(t.tarea_padre_id).push(t);
     }
   }
-  const tareasRaiz = todasLasTareas
+  let tareasRaiz = todasLasTareas
     .filter((t) => !t.tarea_padre_id)
     .map((t) => ({ ...t, subtareas: subtareasPorPadre.get(t.id) ?? [] }));
+
+  // Módulo por Cliente: las asistencias de Jira van en su propio grupo, al
+  // principio, separadas de las tareas del proyecto (que siguen agrupadas
+  // por producto). Los proyectos por Producto no pasan por aquí.
+  let grupoAsistencias = null;
+  if (proyecto.cliente_id) {
+    const asistencias = tareasRaiz.filter(esAsistencia);
+    tareasRaiz = tareasRaiz.filter((t) => !esAsistencia(t));
+    if (asistencias.length) grupoAsistencias = { sistema: null, tipo: 'asistencias', tareas: asistencias };
+  }
 
   // Agrupa las tareas raíz por sistema, respetando el orden de sistemas
   // vinculados. Un proyecto "sin sistema" (0 vinculados) no tiene por dónde
@@ -87,6 +98,7 @@ proyectosRouter.get('/:id', (req, res) => {
   if (sistemas.length > 0 && sinProducto.length > 0) {
     tareasPorSistema.push({ sistema: null, tareas: sinProducto });
   }
+  if (grupoAsistencias) tareasPorSistema.unshift(grupoAsistencias);
 
   res.json({ ...proyecto, sistemas, tareasPorSistema });
 });

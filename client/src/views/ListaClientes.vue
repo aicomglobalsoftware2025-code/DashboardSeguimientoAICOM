@@ -57,8 +57,13 @@ const tarjetas = computed(() =>
     const porEstado = [...acumulado.values()].sort((a, b) => a.orden - b.orden);
     const total = porEstado.reduce((s, e) => s + e.cantidad, 0);
     const finalizadas = porEstado.find((e) => e.nombre === 'Finalizado')?.cantidad ?? 0;
+    // Pendientes (no Finalizado) separados: asistencias de Jira vs tareas.
+    const asistenciasPendientes = proyectos.reduce((s, p) => s + p.asistenciasPendientes, 0);
+    const tareasPendientes = proyectos.reduce((s, p) => s + p.tareasPendientes, 0);
     return {
       ...c,
+      asistenciasPendientes,
+      tareasPendientes,
       proyectosVisibles: proyectos,
       porEstado,
       total,
@@ -133,6 +138,11 @@ async function nuevoProyecto(cliente) {
               <span class="punto" :style="{ backgroundColor: e.color }"></span>{{ e.nombre }} {{ e.cantidad }}
             </li>
           </ul>
+
+          <div v-if="c.total" class="pendientes">
+            <span title="Asistencias de Jira no finalizadas">📥 Asistencias pendientes: <strong>{{ c.asistenciasPendientes }}</strong></span>
+            <span title="Tareas de proyecto no finalizadas">🛠 Tareas pendientes: <strong>{{ c.tareasPendientes }}</strong></span>
+          </div>
 
           <ul class="lista-proyectos">
             <li v-for="p in c.proyectosVisibles" :key="p.id">
@@ -229,6 +239,12 @@ async function nuevoProyecto(cliente) {
   height: 8px;
   border-radius: 50%;
   margin-right: 0.3rem;
+}
+.pendientes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.8rem;
 }
 .sin-tareas {
   margin: 0;

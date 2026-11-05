@@ -42,13 +42,28 @@ onMounted(cargar);
 // caso arma un único grupo con sistemaId null, para poder crear tareas ahí.
 const grupos = computed(() => {
   if (!proyecto.value) return [];
-  return proyecto.value.tareasPorSistema.map((g) => ({
-    id: g.sistema?.id ?? 'sin-sistema',
-    nombre: g.sistema?.nombre ?? 'Sin sistema',
-    tareas: g.tareas,
-    proyectoId: proyecto.value.id,
-    sistemaId: g.sistema?.id ?? null,
-  }));
+  // Módulo por Cliente: grupo propio para asistencias de Jira (sin "+ agregar",
+  // solo entran desde Jira) y "Sin producto" en vez de "Sin sistema".
+  const deCliente = !!proyecto.value.cliente_id;
+  return proyecto.value.tareasPorSistema.map((g) => {
+    if (g.tipo === 'asistencias') {
+      return {
+        id: 'asistencias-jira',
+        nombre: '📥 Asistencias Jira',
+        tareas: g.tareas,
+        proyectoId: proyecto.value.id,
+        sistemaId: null,
+        sinAgregar: true,
+      };
+    }
+    return {
+      id: g.sistema?.id ?? 'sin-sistema',
+      nombre: g.sistema?.nombre ?? (deCliente ? 'Sin producto' : 'Sin sistema'),
+      tareas: g.tareas,
+      proyectoId: proyecto.value.id,
+      sistemaId: g.sistema?.id ?? null,
+    };
+  });
 });
 
 const basesRango = computed(() => (proyecto.value ? [{ inicio: proyecto.value.inicio, fin: proyecto.value.fin }] : []));

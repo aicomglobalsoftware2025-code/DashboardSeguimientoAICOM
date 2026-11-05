@@ -13,7 +13,7 @@ import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 // de UN sistema). Cada grupo trae proyectoId/sistemaId ya resueltos por el
 // padre, así este componente no necesita saber qué representa "grupo".
 const props = defineProps({
-  grupos: { type: Array, required: true }, // [{ id, nombre, tareas, proyectoId, sistemaId }]
+  grupos: { type: Array, required: true }, // [{ id, nombre, tareas, proyectoId, sistemaId, sinAgregar? }]
   estados: { type: Array, required: true },
   responsables: { type: Array, required: true },
   basesRango: { type: Array, default: () => [] }, // [{inicio, fin}] para el modo "rango total"
@@ -262,7 +262,8 @@ watch(versionTrabajandoAhora, () => emit('cambio'));
             <tr class="fila-grupo">
               <td class="titulo-grupo sticky sticky-1" colspan="4">
                 {{ grupo.nombre }}
-                <button @click="abrirNuevaTarea(grupo)">+ agregar</button>
+                <!-- sinAgregar: grupos que solo se llenan desde fuera (ej. asistencias de Jira). -->
+                <button v-if="!grupo.sinAgregar" @click="abrirNuevaTarea(grupo)">+ agregar</button>
               </td>
               <td :colspan="columnas.dias.length" class="relleno-grupo"></td>
             </tr>
