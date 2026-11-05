@@ -11,5 +11,15 @@ import { useSesion } from './useSesion.js';
 export function usePermisos() {
   const { usuario } = useSesion();
   const esPM = computed(() => usuario.value?.rol === 'PM');
-  return { esPM };
+
+  // Módulo "Proyecto por Cliente": por ahora solo el PM elige modo; el resto
+  // trabaja SIEMPRE en modo Cliente. Una sesión PM sin modo guardado (de
+  // antes de esta función) cae en Producto, que es lo que veía hasta hoy.
+  const esModoCliente = computed(() => {
+    if (!usuario.value) return false;
+    if (usuario.value.rol !== 'PM') return true;
+    return usuario.value.modo === 'CLIENTE';
+  });
+
+  return { esPM, esModoCliente };
 }

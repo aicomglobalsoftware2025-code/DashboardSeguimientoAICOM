@@ -10,7 +10,7 @@ import { usePermisos } from '../composables/usePermisos.js';
 import { useTrabajandoAhora } from '../composables/useTrabajandoAhora.js';
 import { useMiDia } from '../composables/useMiDia.js';
 
-const { esPM } = usePermisos();
+const { esPM, esModoCliente } = usePermisos();
 
 // Layout raíz: barra lateral + área de contenido. App.vue solo renderiza
 // esto; el <router-view> vivía antes directo en App.vue y se movió aquí sin
@@ -42,7 +42,14 @@ function onProyectoCreado() {
 
 // Esta parte del Paso 4 SOLO muestra quién está logueado y permite salir —
 // todavía no restringe nada por rol (eso es la Parte 2, ver TODOs abajo).
-const { usuario, cerrarSesion } = useSesion();
+const { usuario, cerrarSesion, cambiarModo } = useSesion();
+
+// Solo PM: alternar entre módulo Producto y Cliente sin salir de la sesión.
+// Se vuelve a Inicio porque la pantalla actual puede no existir en el otro modo.
+function alternarModo() {
+  cambiarModo(esModoCliente.value ? 'PRODUCTO' : 'CLIENTE');
+  router.push('/');
+}
 function salir() {
   cerrarSesion();
   limpiarTrabajandoAhora();
@@ -73,12 +80,15 @@ onMounted(() => {
 
       <nav v-if="!colapsado" class="nav-sidebar">
         <div class="seccion-menu">
-          <h3>Seguimiento de Proyectos</h3>
+          <h3>{{ esModoCliente ? 'Proyectos por Cliente' : 'Seguimiento de Proyectos' }}</h3>
           <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento && route.path === '/' }">Inicio</router-link>
           <router-link to="/por-vencer" class="enlace-menu">Por vencer</router-link>
           <router-link to="/mi-dia" class="enlace-menu">Mi día</router-link>
-          <router-link to="/dailies" class="enlace-menu">Dailies</router-link>
-          <router-link v-if="esPM" to="/equipo" class="enlace-menu">Equipo</router-link>
+          <router-link v-if="!esModoCliente" to="/dailies" class="enlace-menu">Dailies</router-link>
+          <router-link v-if="esPM && !esModoCliente" to="/equipo" class="enlace-menu">Equipo</router-link>
+          <button v-if="esPM" class="enlace-menu boton-como-enlace" @click="alternarModo">
+            ⇄ Cambiar a {{ esModoCliente ? 'Por Producto' : 'Por Cliente' }}
+          </button>
         </div>
 
         <!-- Paso 4: solo PM administra (ver usePermisos.js / esPM). -->
@@ -87,7 +97,7 @@ onMounted(() => {
           <router-link to="/admin/estados" class="enlace-menu">Estados</router-link>
           <router-link to="/admin/responsables" class="enlace-menu">Responsables</router-link>
           <router-link to="/admin/clientes" class="enlace-menu">Clientes</router-link>
-          <button class="enlace-menu boton-como-enlace" @click="abrirCrearProyecto">Crear proyecto</button>
+          <button v-if="!esModoCliente" class="enlace-menu boton-como-enlace" @click="abrirCrearProyecto">Crear proyecto</button>
         </div>
       </nav>
 

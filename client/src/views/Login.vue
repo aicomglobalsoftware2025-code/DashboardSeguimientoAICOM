@@ -10,6 +10,12 @@ const { iniciarSesion } = useSesion();
 const correo = ref('');
 const cargando = ref(false);
 const error = ref(null);
+const pmPorElegir = ref(null); // responsable PM validado, esperando que elija modo
+
+function entrarConModo(modo) {
+  iniciarSesion(pmPorElegir.value, modo);
+  router.push({ name: 'lista-sistemas' });
+}
 
 async function entrar() {
   const correoLimpio = correo.value.trim().toLowerCase();
@@ -30,7 +36,13 @@ async function entrar() {
       return;
     }
 
-    iniciarSesion(encontrado);
+    // El PM elige el tipo de proyecto antes de entrar; el resto entra
+    // directo al módulo por Cliente (ver usePermisos / esModoCliente).
+    if (encontrado.rol === 'PM') {
+      pmPorElegir.value = encontrado;
+      return;
+    }
+    iniciarSesion(encontrado, 'CLIENTE');
     router.push({ name: 'lista-sistemas' });
   } catch (e) {
     error.value = e.message;
@@ -42,7 +54,23 @@ async function entrar() {
 
 <template>
   <div class="pantalla-login">
-    <form class="caja-login" @submit.prevent="entrar">
+    <div v-if="pmPorElegir" class="caja-login">
+      <h1 class="titulo">PROYECTOS AICOM</h1>
+      <p class="subtitulo">Hola {{ pmPorElegir.nombre }}, elige el tipo de proyecto.</p>
+      <div class="opciones-modo">
+        <button type="button" class="tarjeta-modo" @click="entrarConModo('PRODUCTO')">
+          <strong>Proyecto por Producto</strong>
+          <span>Sistemas, proyectos y cronogramas</span>
+        </button>
+        <button type="button" class="tarjeta-modo" @click="entrarConModo('CLIENTE')">
+          <strong>Proyecto por Cliente</strong>
+          <span>Clientes, sus proyectos y asistencias</span>
+        </button>
+      </div>
+      <button type="button" class="enlace-volver" @click="pmPorElegir = null">← Usar otro correo</button>
+    </div>
+
+    <form v-else class="caja-login" @submit.prevent="entrar">
       <h1 class="titulo">PROYECTOS AICOM</h1>
       <p class="subtitulo">Ingresa tu correo para entrar al tablero de seguimiento.</p>
 
@@ -100,6 +128,44 @@ input {
 }
 button {
   width: 100%;
+}
+.opciones-modo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.tarjeta-modo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.9rem 1rem;
+  text-align: left;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tarjeta-modo:hover {
+  border-color: var(--accent);
+  background: #FCE4EC;
+}
+.tarjeta-modo strong {
+  color: var(--accent);
+}
+.tarjeta-modo span {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.enlace-volver {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 0.8rem;
+  opacity: 0.75;
+  cursor: pointer;
 }
 .error {
   color: var(--rojo);

@@ -21,13 +21,23 @@ function leerSesionGuardada() {
 const usuario = ref(leerSesionGuardada());
 
 export function useSesion() {
-  function iniciarSesion(responsable) {
+  // modo = tipo de proyecto con el que se trabaja: 'PRODUCTO' | 'CLIENTE'.
+  // Viaja dentro de la sesión para recordarse al reabrir, como el usuario.
+  // La regla de quién puede usar qué modo vive en usePermisos (esModoCliente).
+  function iniciarSesion(responsable, modo) {
     usuario.value = {
       id: responsable.id,
       nombre: responsable.nombre,
       correo: responsable.correo,
       rol: responsable.rol,
+      modo,
     };
+    localStorage.setItem(CLAVE_STORAGE, JSON.stringify(usuario.value));
+  }
+
+  function cambiarModo(modo) {
+    if (!usuario.value) return;
+    usuario.value = { ...usuario.value, modo };
     localStorage.setItem(CLAVE_STORAGE, JSON.stringify(usuario.value));
   }
 
@@ -36,5 +46,5 @@ export function useSesion() {
     localStorage.removeItem(CLAVE_STORAGE);
   }
 
-  return { usuario, iniciarSesion, cerrarSesion };
+  return { usuario, iniciarSesion, cerrarSesion, cambiarModo };
 }
