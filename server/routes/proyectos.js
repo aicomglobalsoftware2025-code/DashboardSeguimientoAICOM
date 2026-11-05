@@ -15,11 +15,13 @@ proyectosRouter.get('/', (req, res) => {
     proyectos = db.prepare(`
       SELECT p.* FROM proyecto p
       JOIN proyecto_sistema ps ON ps.proyecto_id = p.id
-      WHERE ps.sistema_id = ?
+      WHERE ps.sistema_id = ? AND p.cliente_id IS NULL
       ORDER BY p.orden, p.nombre
     `).all(sistema_id);
   } else {
-    proyectos = db.prepare('SELECT * FROM proyecto ORDER BY orden, nombre').all();
+    // Módulo por Producto: los proyectos de cliente (cliente_id con valor)
+    // viven en su propio módulo y no deben aparecer en Inicio/Sistemas.
+    proyectos = db.prepare('SELECT * FROM proyecto WHERE cliente_id IS NULL ORDER BY orden, nombre').all();
 
     // Para la pantalla de Inicio (zonas Sistemas/Generales/Sin sistema) hace
     // falta saber a CUÁLES sistemas está vinculado cada proyecto, no solo

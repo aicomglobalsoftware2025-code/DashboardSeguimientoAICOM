@@ -8,6 +8,7 @@ import { estadosRouter } from './routes/estados.js';
 import { responsablesRouter } from './routes/responsables.js';
 import { jiraRouter } from './routes/jira.js';
 import { avancesRouter } from './routes/avances.js';
+import { clientesRouter } from './routes/clientes.js';
 
 // Carga server/.env (o el .env en la raíz, según cwd) sin ninguna librería —
 // Node v20.6+ trae esto nativo. Las rutas de jira.js leen process.env dentro
@@ -50,6 +51,7 @@ app.use('/api/estados', estadosRouter);
 app.use('/api/responsables', responsablesRouter);
 app.use('/api/jira', jiraRouter);
 app.use('/api/avances', avancesRouter);
+app.use('/api/clientes', clientesRouter);
 
 // Ruta /api/... que no coincidió con ninguna de las anteriores.
 app.use('/api', (req, res) => {

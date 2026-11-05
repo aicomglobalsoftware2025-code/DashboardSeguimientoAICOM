@@ -271,3 +271,33 @@ if (infoProyectoId?.notnull === 1) {
   })();
   db.pragma('foreign_keys = ON');
 }
+
+// ---------------------------------------------------------------------------
+// Módulo "Proyecto por Cliente" (Paso 1). Separado del módulo por Producto:
+// un proyecto con cliente_id NULL es "por producto" (todo lo existente); con
+// cliente_id es de ese cliente y NO aparece en las pantallas por producto.
+// ---------------------------------------------------------------------------
+
+// Catálogo de clientes. organizacion_jira = nombre de la Organización en Jira
+// (opcional): se usará para traer solo las asistencias de ese cliente.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cliente (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre            TEXT NOT NULL UNIQUE,
+    organizacion_jira TEXT,
+    activo            INTEGER NOT NULL DEFAULT 1,
+    orden             INTEGER NOT NULL DEFAULT 0
+  );
+`);
+
+// ALTER simples (default constante / NULL): no requieren reconstruir tabla.
+// es_asistencias marca el proyecto contenedor "Asistencias – {cliente}" que
+// se crea automáticamente con cada cliente (uno por cliente).
+const columnasProyectoCliente = db.prepare('PRAGMA table_info(proyecto)').all().map((c) => c.name);
+if (!columnasProyectoCliente.includes('cliente_id')) {
+  db.exec('ALTER TABLE proyecto ADD COLUMN cliente_id INTEGER REFERENCES cliente(id)');
+}
+if (!columnasProyectoCliente.includes('es_asistencias')) {
+  db.exec('ALTER TABLE proyecto ADD COLUMN es_asistencias INTEGER NOT NULL DEFAULT 0');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_proyecto_cliente ON proyecto(cliente_id)');

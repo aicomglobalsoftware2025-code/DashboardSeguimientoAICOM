@@ -86,6 +86,7 @@ onMounted(() => {
           <h3>Administración</h3>
           <router-link to="/admin/estados" class="enlace-menu">Estados</router-link>
           <router-link to="/admin/responsables" class="enlace-menu">Responsables</router-link>
+          <router-link to="/admin/clientes" class="enlace-menu">Clientes</router-link>
           <button class="enlace-menu boton-como-enlace" @click="abrirCrearProyecto">Crear proyecto</button>
         </div>
       </nav>

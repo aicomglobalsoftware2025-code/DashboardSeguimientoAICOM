@@ -9,6 +9,7 @@ import MiDia from './views/MiDia.vue';
 import TableroDailies from './views/TableroDailies.vue';
 import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
+import AdminClientes from './views/AdminClientes.vue';
 import Login from './views/Login.vue';
 import { useSesion } from './composables/useSesion.js';
 
@@ -26,6 +27,7 @@ export const router = createRouter({
     { path: '/dailies', name: 'dailies', component: TableroDailies },
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
+    { path: '/admin/clientes', name: 'admin-clientes', component: AdminClientes },
   ],
 });
 
