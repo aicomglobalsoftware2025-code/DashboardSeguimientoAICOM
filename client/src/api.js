@@ -86,6 +86,11 @@ export const api = {
   },
 
   jira: {
+    asistenciasCliente: (clienteId, clavesSeguidas) => {
+      const params = new URLSearchParams({ clienteId });
+      if (clavesSeguidas?.length) params.set('clavesSeguidas', clavesSeguidas.join(','));
+      return peticion(`/jira/asistencias-cliente?${params.toString()}`);
+    },
     issues: (correo, espacio, clavesSeguidas) => {
       const params = new URLSearchParams({ correo, espacio });
       if (clavesSeguidas?.length) params.set('clavesSeguidas', clavesSeguidas.join(','));

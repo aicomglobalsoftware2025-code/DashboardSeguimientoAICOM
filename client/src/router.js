@@ -10,6 +10,7 @@ import TableroDailies from './views/TableroDailies.vue';
 import AdminEstados from './views/AdminEstados.vue';
 import AdminResponsables from './views/AdminResponsables.vue';
 import AdminClientes from './views/AdminClientes.vue';
+import AsistenciasJira from './views/AsistenciasJira.vue';
 import Login from './views/Login.vue';
 import { useSesion } from './composables/useSesion.js';
 import { usePermisos } from './composables/usePermisos.js';
@@ -29,6 +30,7 @@ export const router = createRouter({
     { path: '/admin/estados', name: 'admin-estados', component: AdminEstados },
     { path: '/admin/responsables', name: 'admin-responsables', component: AdminResponsables },
     { path: '/admin/clientes', name: 'admin-clientes', component: AdminClientes },
+    { path: '/asistencias-jira', name: 'asistencias-jira', component: AsistenciasJira, meta: { soloPM: true } },
   ],
 });
 
@@ -44,6 +46,7 @@ router.beforeEach((to) => {
 
   // Módulo por Cliente: las pantallas exclusivas del módulo Producto no se
   // abren en modo Cliente aunque se escriba la URL a mano.
-  const { esModoCliente } = usePermisos();
+  const { esModoCliente, esPM } = usePermisos();
   if (to.meta.soloProducto && esModoCliente.value) return { name: 'lista-sistemas' };
+  if (to.meta.soloPM && !esPM.value) return { name: 'lista-sistemas' };
 });

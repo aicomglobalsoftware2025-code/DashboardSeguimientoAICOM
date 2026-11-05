@@ -79,6 +79,15 @@ proyectosRouter.get('/:id', (req, res) => {
     ? sistemas.map((s) => ({ sistema: s, tareas: tareasRaiz.filter((t) => t.sistema_id === s.id) }))
     : [{ sistema: null, tareas: tareasRaiz }];
 
+  // Módulo por Cliente: las asistencias importadas de Jira entran sin
+  // producto (sistema_id NULL). Si el proyecto YA tiene productos, esas
+  // tareas no caerían en ningún grupo y quedarían invisibles — se agregan en
+  // un grupo final "sin sistema". En proyectos por Producto nunca ocurre.
+  const sinProducto = tareasRaiz.filter((t) => t.sistema_id === null);
+  if (sistemas.length > 0 && sinProducto.length > 0) {
+    tareasPorSistema.push({ sistema: null, tareas: sinProducto });
+  }
+
   res.json({ ...proyecto, sistemas, tareasPorSistema });
 });
 

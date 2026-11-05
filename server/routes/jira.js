@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { identidad } from '../middleware/identidad.js';
+import { identidad, soloPM } from '../middleware/identidad.js';
+import { db } from '../db.js';
 
 export const jiraRouter = Router();
 
@@ -12,6 +13,73 @@ const VARIABLE_PROJECT_KEY = {
 
 function autenticacionBasica(email, token) {
   return 'Basic ' + Buffer.from(`${email}:${token}`).toString('base64');
+}
+
+// Error con código HTTP, para que la búsqueda compartida pueda decirle a la
+// ruta qué status devolver sin conocer `res`.
+class ErrorJira extends Error {
+  constructor(status, mensaje) {
+    super(mensaje);
+    this.status = status;
+  }
+}
+
+// jira_key "seguidas" (ya importadas y no finalizadas localmente) que llegan
+// por query: se validan con regex porque se incrustan en el JQL.
+function filtrarClavesValidas(clavesSeguidas) {
+  return (clavesSeguidas || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter((k) => /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(k));
+}
+
+// Búsqueda paginada compartida (endpoint /search/jql con nextPageToken) +
+// conversión al formato que consume el frontend. La usan /issues (por
+// responsable) y /asistencias-cliente (por organización).
+async function buscarIssues(jql) {
+  const { JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN } = process.env;
+  const auth = autenticacionBasica(JIRA_EMAIL, JIRA_API_TOKEN);
+
+  const issues = [];
+  let nextPageToken;
+  do {
+    const cuerpo = { jql, fields: ['summary', 'status', 'priority', 'created', 'duedate'], maxResults: 100 };
+    if (nextPageToken) cuerpo.nextPageToken = nextPageToken;
+
+    const respBusqueda = await fetch(`${JIRA_URL}/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(cuerpo),
+    });
+
+    if (respBusqueda.status === 401) throw new ErrorJira(401, 'Credenciales de Jira inválidas.');
+    if (!respBusqueda.ok) {
+      const detalle = await respBusqueda.json().catch(() => ({}));
+      throw new ErrorJira(400, detalle.errorMessages?.[0] || 'Jira rechazó la búsqueda (revisa el project key en .env).');
+    }
+
+    const datos = await respBusqueda.json();
+    issues.push(...datos.issues);
+    nextPageToken = datos.isLast ? null : datos.nextPageToken;
+  } while (nextPageToken);
+
+  return issues.map((issue) => ({
+    jira_key: issue.key,
+    titulo: issue.fields.summary,
+    estado: issue.fields.status?.name ?? null,
+    prioridad: issue.fields.priority?.name ?? null,
+    url: `${JIRA_URL}/browse/${issue.key}`,
+    // Recortadas a YYYY-MM-DD: 'created' trae hora+zona, 'duedate' ya viene
+    // como fecha sola. Se usan al importar para dar fecha inicial a la
+    // tarea — nunca al actualizar estado.
+    creado: issue.fields.created ? issue.fields.created.slice(0, 10) : null,
+    vence: issue.fields.duedate ?? null,
+  }));
+}
+
+function responderErrorJira(res, e) {
+  if (e instanceof ErrorJira) return res.status(e.status).json({ error: e.message });
+  return res.status(502).json({ error: 'No se pudo conectar con Jira: ' + e.message });
 }
 
 // GET /api/jira/issues?correo=...&espacio=asistencia|tarea
@@ -62,53 +130,49 @@ jiraRouter.get('/issues', identidad, async (req, res) => {
     // tarea a Finalizado localmente. No se agregan TODAS las Done de Jira
     // (ensuciaría "Nuevas" con historial nunca importado) — solo las que ya
     // seguimos.
-    const clavesValidas = (clavesSeguidas || '')
-      .split(',')
-      .map((k) => k.trim())
-      .filter((k) => /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(k));
+    const clavesValidas = filtrarClavesValidas(clavesSeguidas);
     const condicionEstado = clavesValidas.length
       ? `(statusCategory != Done OR key in (${clavesValidas.map((k) => `"${k}"`).join(', ')}))`
       : 'statusCategory != Done';
     const jql = `project = "${projectKey}" AND assignee = "${accountId}" AND ${condicionEstado} ORDER BY priority ASC, created ASC`;
 
-    // Endpoint NUEVO (/search/jql): pagina con nextPageToken, no con
-    // startAt/total como el clásico /search (deprecado en esta instancia).
-    const issues = [];
-    let nextPageToken;
-    do {
-      const cuerpo = { jql, fields: ['summary', 'status', 'priority', 'created', 'duedate'], maxResults: 100 };
-      if (nextPageToken) cuerpo.nextPageToken = nextPageToken;
-
-      const respBusqueda = await fetch(`${JIRA_URL}/rest/api/3/search/jql`, {
-        method: 'POST',
-        headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(cuerpo),
-      });
-
-      if (respBusqueda.status === 401) return res.status(401).json({ error: 'Credenciales de Jira inválidas.' });
-      if (!respBusqueda.ok) {
-        const detalle = await respBusqueda.json().catch(() => ({}));
-        return res.status(400).json({ error: detalle.errorMessages?.[0] || 'Jira rechazó la búsqueda (revisa el project key en .env).' });
-      }
-
-      const datos = await respBusqueda.json();
-      issues.push(...datos.issues);
-      nextPageToken = datos.isLast ? null : datos.nextPageToken;
-    } while (nextPageToken);
-
-    res.json(issues.map((issue) => ({
-      jira_key: issue.key,
-      titulo: issue.fields.summary,
-      estado: issue.fields.status?.name ?? null,
-      prioridad: issue.fields.priority?.name ?? null,
-      url: `${JIRA_URL}/browse/${issue.key}`,
-      // Recortadas a YYYY-MM-DD: 'created' trae hora+zona, 'duedate' ya viene
-      // como fecha sola. Se usan al importar para dar fecha inicial a la
-      // tarea (ver ModalSincronizarJira.vue) — nunca al actualizar estado.
-      creado: issue.fields.created ? issue.fields.created.slice(0, 10) : null,
-      vence: issue.fields.duedate ?? null,
-    })));
+    res.json(await buscarIssues(jql));
   } catch (e) {
-    res.status(502).json({ error: 'No se pudo conectar con Jira: ' + e.message });
+    responderErrorJira(res, e);
   }
 });
+
+// GET /api/jira/asistencias-cliente?clienteId=...&clavesSeguidas=...
+// Módulo por Cliente: TODAS las asistencias abiertas del espacio de
+// asistencias (PA) de la Organización de Jira del cliente, sin filtrar por
+// responsable ni producto. Solo PM (decide qué entra al tablero).
+// clavesSeguidas: mismo truco que /issues para detectar las que Jira ya cerró.
+jiraRouter.get('/asistencias-cliente', identidad, soloPM, async (req, res) => {
+  const { clienteId, clavesSeguidas } = req.query;
+  const cliente = db.prepare('SELECT * FROM cliente WHERE id = ?').get(clienteId);
+  if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado.' });
+  if (!cliente.organizacion_jira) {
+    return res.status(400).json({ error: `El cliente "${cliente.nombre}" no tiene Organización de Jira configurada (Administración › Clientes).` });
+  }
+
+  const { JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN } = process.env;
+  const projectKey = process.env[VARIABLE_PROJECT_KEY.asistencia];
+  if (!JIRA_URL || !JIRA_EMAIL || !JIRA_API_TOKEN || !projectKey) {
+    return res.status(500).json({ error: 'Jira no está configurado en el servidor (revisa el archivo .env).' });
+  }
+
+  // Comillas escapadas: el nombre de la organización va dentro del JQL.
+  const organizacion = cliente.organizacion_jira.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const clavesValidas = filtrarClavesValidas(clavesSeguidas);
+  const condicionEstado = clavesValidas.length
+    ? `(statusCategory != Done OR key in (${clavesValidas.map((k) => `"${k}"`).join(', ')}))`
+    : 'statusCategory != Done';
+  const jql = `project = "${projectKey}" AND Organizations = "${organizacion}" AND ${condicionEstado} ORDER BY created DESC`;
+
+  try {
+    res.json(await buscarIssues(jql));
+  } catch (e) {
+    responderErrorJira(res, e);
+  }
+});
+

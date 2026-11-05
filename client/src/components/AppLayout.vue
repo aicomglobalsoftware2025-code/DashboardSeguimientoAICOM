@@ -84,6 +84,7 @@ onMounted(() => {
           <router-link to="/" class="enlace-menu" :class="{ activo: enSeguimiento && route.path === '/' }">Inicio</router-link>
           <router-link to="/por-vencer" class="enlace-menu">Por vencer</router-link>
           <router-link to="/mi-dia" class="enlace-menu">Mi día</router-link>
+          <router-link v-if="esPM && esModoCliente" to="/asistencias-jira" class="enlace-menu">Asistencias Jira</router-link>
           <router-link v-if="!esModoCliente" to="/dailies" class="enlace-menu">Dailies</router-link>
           <router-link v-if="esPM && !esModoCliente" to="/equipo" class="enlace-menu">Equipo</router-link>
           <button v-if="esPM" class="enlace-menu boton-como-enlace" @click="alternarModo">

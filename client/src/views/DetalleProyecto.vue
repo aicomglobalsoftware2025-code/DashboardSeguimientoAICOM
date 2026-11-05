@@ -5,6 +5,7 @@ import ModalDialogo from '../components/ModalDialogo.vue';
 import GridSeguimiento from '../components/GridSeguimiento.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
 import ModalSincronizarJira from '../components/ModalSincronizarJira.vue';
+import SincronizarAsistencias from '../components/SincronizarAsistencias.vue';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -65,6 +66,16 @@ const sistemasDelProyecto = computed(() =>
 );
 
 const modalSincronizarJira = ref(null);
+
+// Módulo por Cliente: en un proyecto de cliente, "Sincronizar con Jira" trae
+// las asistencias por la Organización del cliente (mismo componente que la
+// pantalla "Asistencias Jira"), no por responsable. Solo PM (el backend
+// también lo exige). En proyectos por Producto sigue el modal de siempre.
+const mostrarSincronizarCliente = ref(false);
+function abrirSincronizar() {
+  if (proyecto.value?.cliente_id) mostrarSincronizarCliente.value = true;
+  else modalSincronizarJira.value.abrir();
+}
 
 // --- Editar proyecto (nombre + fechas base del eje + responsable) ---
 // Módulo por Cliente: un proyecto de cliente además elige sus Productos
@@ -150,7 +161,7 @@ async function guardarProyecto() {
           {{ proyecto.inicio ?? '—' }} → {{ proyecto.fin ?? '—' }}
         </span>
         <span v-else class="fechas-resumen sin-fechas">Sin fechas definidas</span>
-        <button @click="modalSincronizarJira.abrir()">⇄ Sincronizar con Jira</button>
+        <button v-if="!esDeCliente || esPM" @click="abrirSincronizar">⇄ Sincronizar con Jira</button>
         <button v-if="esPM" @click="abrirEditarProyecto">✎ Editar</button>
       </div>
     </div>
@@ -211,6 +222,18 @@ async function guardarProyecto() {
           <button type="submit" class="primario">Guardar</button>
         </div>
       </form>
+    </ModalDialogo>
+
+    <ModalDialogo
+      v-if="mostrarSincronizarCliente"
+      :titulo="`Sincronizar con Jira — ${proyecto.cliente_nombre}`"
+      @cerrar="mostrarSincronizarCliente = false"
+    >
+      <SincronizarAsistencias
+        :cliente-id="proyecto.cliente_id"
+        :proyecto-destino-id="proyecto.id"
+        @sincronizado="cargar"
+      />
     </ModalDialogo>
 
     <ModalSincronizarJira

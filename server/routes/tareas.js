@@ -123,9 +123,10 @@ tareasRouter.get('/mis-libres', identidad, (req, res) => {
 // que el frontend detecte cuáles cambiaron de estado en Jira.
 tareasRouter.get('/jira-importadas', (req, res) => {
   const filas = db.prepare(`
-    SELECT t.id, t.jira_key, t.titulo, t.estado_id, e.nombre AS estado_nombre
+    SELECT t.id, t.jira_key, t.titulo, t.estado_id, t.proyecto_id, p.cliente_id, e.nombre AS estado_nombre
     FROM tarea t
     JOIN estado e ON e.id = t.estado_id
+    LEFT JOIN proyecto p ON p.id = t.proyecto_id
     WHERE t.jira_key IS NOT NULL
   `).all();
   res.json(filas);
