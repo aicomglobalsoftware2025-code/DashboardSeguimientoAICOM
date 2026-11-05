@@ -22,6 +22,11 @@ const props = defineProps({
   // Módulo por Cliente: el responsable (no PM) arranca viendo solo lo suyo,
   // pero puede pasar a "Ver todo". Por defecto false = comportamiento de siempre.
   soloMiasAlInicio: { type: Boolean, default: false },
+  // Sistemas vinculados al proyecto, para elegir/cambiar el sistema de una
+  // tarea en el modal. null = no se muestra el selector (ej. cronograma de
+  // sistema, donde el sistema ya está fijado): comportamiento de siempre.
+  sistemas: { type: Array, default: null },
+  etiquetaSistema: { type: String, default: 'Sistema' },
 });
 
 const emit = defineEmits(['cambio']);
@@ -90,7 +95,14 @@ function idEstadoPendiente() {
 const mostrarModalTarea = ref(false);
 const tareaEnEdicion = ref(null);
 const contexto = ref({ proyectoId: null, sistemaId: null, tareaPadreId: null });
-const formTarea = ref({ titulo: '', responsable_id: '', estado_id: '', inicio: '', fin: '', prioridad: '' });
+const formTarea = ref({ titulo: '', responsable_id: '', estado_id: '', inicio: '', fin: '', prioridad: '', sistema_id: '' });
+
+// Selector de sistema: solo si el padre pasó la lista de sistemas, y nunca en
+// subtareas (heredan el del padre; se muestra solo como lectura).
+const conSelectorSistema = computed(() => props.sistemas !== null && !contexto.value.tareaPadreId);
+const nombreSistemaHeredado = computed(() =>
+  props.sistemas?.find((s) => s.id === contexto.value.sistemaId)?.nombre ?? `Sin ${props.etiquetaSistema.toLowerCase()}`
+);
 const inputTituloRef = ref(null);
 
 function tituloModal() {
@@ -101,7 +113,7 @@ function tituloModal() {
 function abrirNuevaTarea(grupo) {
   tareaEnEdicion.value = null;
   contexto.value = { proyectoId: grupo.proyectoId, sistemaId: grupo.sistemaId, tareaPadreId: null };
-  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '' };
+  formTarea.value = { titulo: '', responsable_id: '', estado_id: idEstadoPendiente(), inicio: hoyISO(), fin: finDeMesActualISO(), prioridad: '', sistema_id: grupo.sistemaId ?? '' };
   mostrarModalTarea.value = true;
 }
 
@@ -122,6 +134,7 @@ function abrirEditarTarea(tarea) {
     inicio: tarea.inicio ?? '',
     fin: tarea.fin ?? '',
     prioridad: tarea.prioridad ?? '',
+    sistema_id: tarea.sistema_id ?? '',
   };
   mostrarModalTarea.value = true;
 }
@@ -138,7 +151,13 @@ async function guardarTarea() {
   };
 
   try {
+    // Sistema elegido en el modal ('' = sin sistema). Al editar solo se manda
+    // si cambió: el backend lo trata como campo de PM.
+    const sistemaElegido = formTarea.value.sistema_id === '' ? null : Number(formTarea.value.sistema_id);
     if (tareaEnEdicion.value) {
+      if (conSelectorSistema.value && sistemaElegido !== (tareaEnEdicion.value.sistema_id ?? null)) {
+        datos.sistema_id = sistemaElegido;
+      }
       await api.tareas.actualizar(tareaEnEdicion.value.id, datos);
       mostrarModalTarea.value = false;
     } else {
@@ -147,7 +166,7 @@ async function guardarTarea() {
         responsable_id: formTarea.value.responsable_id || null,
         estado_id: formTarea.value.estado_id || idEstadoPendiente(),
         proyecto_id: contexto.value.proyectoId,
-        sistema_id: contexto.value.sistemaId,
+        sistema_id: conSelectorSistema.value ? sistemaElegido : contexto.value.sistemaId,
         tarea_padre_id: contexto.value.tareaPadreId,
       });
       // Creación en cadena: mismo responsable/estado/fechas, solo cambia el
@@ -347,6 +366,19 @@ watch(versionTrabajandoAhora, () => emit('cambio'));
           </label>
         </p>
       </template>
+      <p v-if="conSelectorSistema">
+        <label>
+          {{ etiquetaSistema }}<br />
+          <select v-model="formTarea.sistema_id">
+            <option value="">— Sin {{ etiquetaSistema.toLowerCase() }} —</option>
+            <option v-for="s in sistemas" :key="s.id" :value="s.id">{{ s.nombre }}</option>
+          </select>
+        </label>
+        <span v-if="tareaEnEdicion?.subtareas?.length" class="ayuda-sistema">Sus subtareas se moverán con ella.</span>
+      </p>
+      <p v-else-if="sistemas !== null && contexto.tareaPadreId" class="ayuda-sistema">
+        {{ etiquetaSistema }}: {{ nombreSistemaHeredado }} (heredado de la tarea padre)
+      </p>
       <p class="fila-fechas">
         <label>Inicio<br /><input type="date" v-model="formTarea.inicio" /></label>
         <label>Fin<br /><input type="date" v-model="formTarea.fin" /></label>
@@ -478,5 +510,10 @@ th.sticky.esquina {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.5rem;
+}
+.ayuda-sistema {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.7;
 }
 </style>

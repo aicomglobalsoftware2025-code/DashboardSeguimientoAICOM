@@ -196,6 +196,8 @@ async function guardarProyecto() {
       :responsables="responsables"
       :bases-rango="basesRango"
       :solo-mias-al-inicio="!esPM && !!proyecto.cliente_id"
+      :sistemas="sistemasDelProyecto"
+      :etiqueta-sistema="proyecto.cliente_id ? 'Producto' : 'Sistema'"
       etiqueta-rango-total="Rango del proyecto"
       @cambio="cargar"
     />

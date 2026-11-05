@@ -337,7 +337,7 @@ tareasRouter.put('/:id', identidad, (req, res) => {
   if (!existente) return res.status(404).json({ error: 'Tarea no encontrada' });
 
   const {
-    titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden,
+    titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, sistema_id,
   } = req.body;
 
   // Punto fino (Paso 4): esta misma ruta sirve para varias cosas con
@@ -349,23 +349,35 @@ tareasRouter.put('/:id', identidad, (req, res) => {
   // Excepción: el dueño de una tarea LIBRE puede editar su propio título
   // (checklist ágil, sin permisos de PM) — pero nada más de la lista de PM.
   const esPropiaLibre = existente.es_libre === 1 && existente.responsable_id === req.usuario.id;
-  const CAMPOS_SOLO_PM = ['titulo', 'responsable_id', 'inicio', 'fin'];
+  const CAMPOS_SOLO_PM = ['titulo', 'responsable_id', 'inicio', 'fin', 'sistema_id'];
   const camposDePMEnBody = CAMPOS_SOLO_PM.filter((campo) => req.body[campo] !== undefined);
   const esExcepcionTituloLibre = esPropiaLibre && camposDePMEnBody.length === 1 && camposDePMEnBody[0] === 'titulo';
   if (camposDePMEnBody.length > 0 && req.usuario.rol !== 'PM' && !esExcepcionTituloLibre) {
-    return res.status(403).json({ error: 'No tienes permiso para cambiar título, responsable o fechas de esta tarea (requiere rol PM).' });
+    return res.status(403).json({ error: 'No tienes permiso para cambiar título, responsable, fechas o sistema de esta tarea (requiere rol PM).' });
   }
 
-  // No se permite mover una tarea de proyecto/sistema desde aquí: si hace
-  // falta, se borra y se crea de nuevo. Evita romper la regla de herencia
-  // de subtareas y la FK compuesta.
+  // Cambiar el SISTEMA de una tarea (clasificarla, o dejarla "sin sistema")
+  // sí se permite, solo PM. Reglas: una subtarea no elige sistema (lo hereda
+  // del padre); una tarea libre no tiene sistema; al cambiar el de una tarea
+  // raíz, sus subtareas se mueven con ella en la MISMA transacción. La FK
+  // compuesta (proyecto_id, sistema_id) sigue validando que el sistema esté
+  // vinculado al proyecto. El proyecto de una tarea NO se cambia desde aquí.
+  const cambiaSistema = sistema_id !== undefined && (sistema_id ?? null) !== existente.sistema_id;
+  if (cambiaSistema && existente.tarea_padre_id) {
+    return res.status(400).json({ error: 'Una subtarea hereda el sistema de su tarea padre; cambia el de la tarea padre.' });
+  }
+  if (cambiaSistema && existente.es_libre) {
+    return res.status(400).json({ error: 'Una tarea libre no se asocia a un sistema.' });
+  }
+  const nuevoSistemaId = cambiaSistema ? (sistema_id ?? null) : existente.sistema_id;
+
   const nuevoEstadoId = estado_id ?? existente.estado_id;
   const nuevoEstadoCambiadoEn = valorEstadoCambiadoEn(existente.estado_id, nuevoEstadoId, existente.estado_cambiado_en);
 
-  try {
+  const actualizar = db.transaction(() => {
     db.prepare(`
       UPDATE tarea SET
-        titulo = ?, responsable_id = ?, estado_id = ?, inicio = ?, fin = ?, prioridad = ?, jira_key = ?, orden = ?, estado_cambiado_en = ?
+        titulo = ?, responsable_id = ?, estado_id = ?, inicio = ?, fin = ?, prioridad = ?, jira_key = ?, orden = ?, estado_cambiado_en = ?, sistema_id = ?
       WHERE id = ?
     `).run(
       titulo ?? existente.titulo,
@@ -377,10 +389,21 @@ tareasRouter.put('/:id', identidad, (req, res) => {
       jira_key ?? existente.jira_key,
       orden ?? existente.orden,
       nuevoEstadoCambiadoEn,
+      nuevoSistemaId,
       req.params.id
     );
+    if (cambiaSistema) {
+      db.prepare('UPDATE tarea SET sistema_id = ? WHERE tarea_padre_id = ?').run(nuevoSistemaId, req.params.id);
+    }
+  });
+
+  try {
+    actualizar();
     res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));
   } catch (e) {
+    if (cambiaSistema && e.message.includes('FOREIGN KEY')) {
+      return res.status(400).json({ error: 'Ese sistema no está vinculado al proyecto de la tarea.' });
+    }
     res.status(400).json({ error: 'responsable_id o estado_id inválido.' });
   }
 });
