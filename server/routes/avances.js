@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { identidad } from '../middleware/identidad.js';
+import { condicionModo } from '../modo.js';
 
 export const avancesRouter = Router();
 
@@ -46,7 +47,7 @@ avancesRouter.get('/resumen', identidad, (req, res) => {
     JOIN tarea t ON t.id = a.tarea_id
     JOIN proyecto p ON p.id = t.proyecto_id
     JOIN responsable r ON r.id = a.autor_id
-    WHERE a.fecha BETWEEN ? AND ? ${filtroExtra}
+    WHERE a.fecha BETWEEN ? AND ? AND ${condicionModo(req)} ${filtroExtra}
     ORDER BY p.nombre, t.titulo, a.fecha, a.id
   `).all(...params);
 

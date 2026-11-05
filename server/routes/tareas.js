@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { identidad } from '../middleware/identidad.js';
+import { condicionModo } from '../modo.js';
 
 export const tareasRouter = Router();
 
@@ -42,7 +43,7 @@ tareasRouter.get('/mi-dia', identidad, (req, res) => {
     FROM tarea t
     JOIN proyecto p ON p.id = t.proyecto_id
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.responsable_id = ? AND e.nombre = 'En Curso'
+    WHERE t.responsable_id = ? AND e.nombre = 'En Curso' AND ${condicionModo(req)}
     ORDER BY p.nombre, t.titulo
   `).all(req.usuario.id);
 
@@ -76,7 +77,8 @@ tareasRouter.get('/mi-daily', identidad, (req, res) => {
     SELECT t.jira_key, t.titulo, t.es_libre, e.nombre AS estado_nombre
     FROM tarea t
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.responsable_id = ? AND ${CONDICION_DAILY}
+    LEFT JOIN proyecto p ON p.id = t.proyecto_id
+    WHERE t.responsable_id = ? AND ${CONDICION_DAILY} AND (t.es_libre = 1 OR ${condicionModo(req)})
     ORDER BY t.titulo
   `).all(req.usuario.id, desde);
 
@@ -95,7 +97,8 @@ tareasRouter.get('/daily-equipo', identidad, (req, res) => {
     SELECT t.responsable_id, t.jira_key, t.titulo, t.es_libre, e.nombre AS estado_nombre
     FROM tarea t
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.responsable_id IS NOT NULL AND ${CONDICION_DAILY}
+    LEFT JOIN proyecto p ON p.id = t.proyecto_id
+    WHERE t.responsable_id IS NOT NULL AND ${CONDICION_DAILY} AND (t.es_libre = 1 OR ${condicionModo(req)})
     ORDER BY t.responsable_id, t.titulo
   `).all(desde);
 
@@ -143,7 +146,7 @@ tareasRouter.get('/por-vencer', identidad, (req, res) => {
     JOIN proyecto p ON p.id = t.proyecto_id
     LEFT JOIN responsable r ON r.id = t.responsable_id
     JOIN estado e ON e.id = t.estado_id
-    WHERE t.fin IS NOT NULL AND e.nombre != 'Finalizado' AND t.es_libre = 0
+    WHERE t.fin IS NOT NULL AND e.nombre != 'Finalizado' AND t.es_libre = 0 AND ${condicionModo(req)}
     ORDER BY t.fin ASC
   `).all();
   res.json(filas);

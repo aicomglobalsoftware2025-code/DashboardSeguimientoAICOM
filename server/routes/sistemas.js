@@ -48,7 +48,7 @@ sistemasRouter.get('/:id/tareas', (req, res) => {
   const proyectos = db.prepare(`
     SELECT p.* FROM proyecto p
     JOIN proyecto_sistema ps ON ps.proyecto_id = p.id
-    WHERE ps.sistema_id = ?
+    WHERE ps.sistema_id = ? AND p.cliente_id IS NULL
     ORDER BY p.orden, p.nombre
   `).all(req.params.id);
 
@@ -56,7 +56,10 @@ sistemasRouter.get('/:id/tareas', (req, res) => {
   // crearse, así que basta filtrar por sistema_id sin volver a unir contra
   // proyecto_sistema.
   const todasLasTareas = db.prepare(`
-    SELECT * FROM tarea WHERE sistema_id = ? AND es_libre = 0 ORDER BY proyecto_id, orden, id
+    SELECT t.* FROM tarea t
+    JOIN proyecto p ON p.id = t.proyecto_id
+    WHERE t.sistema_id = ? AND t.es_libre = 0 AND p.cliente_id IS NULL
+    ORDER BY t.proyecto_id, t.orden, t.id
   `).all(req.params.id);
 
   // Anida subtareas dentro de su tarea padre (un solo nivel, según CLAUDE.md).

@@ -1,6 +1,7 @@
 // Cliente fetch hacia /api. Analogía: es tu HttpClient tipado de .NET,
 // pero como funciones planas en vez de una clase con inyección de dependencias.
 import { useSesion } from './composables/useSesion.js';
+import { usePermisos } from './composables/usePermisos.js';
 
 async function peticion(ruta, opciones = {}) {
   // Identidad del usuario logueado (Paso 4 - parte 3): el backend la usa
@@ -10,6 +11,10 @@ async function peticion(ruta, opciones = {}) {
   const { usuario } = useSesion();
   const headers = { 'Content-Type': 'application/json' };
   if (usuario.value?.correo) headers['X-Usuario-Correo'] = usuario.value.correo;
+  // Módulo por Cliente: el backend separa los datos de cada modo con esto
+  // (ver server/modo.js). Para no-PM el backend fuerza CLIENTE igualmente.
+  const { esModoCliente } = usePermisos();
+  headers['X-Modo'] = esModoCliente.value ? 'CLIENTE' : 'PRODUCTO';
 
   const res = await fetch(`/api${ruta}`, {
     headers,
