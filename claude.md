@@ -15,6 +15,15 @@ RUTASWIN, GCONNECTOR, JIRA...) y **proyectos**. Hay tres tipos de proyecto:
 El tipo se deriva del número de sistemas vinculados (0 = sin sistema, 1 = propio,
 >1 = general); no hay una columna "tipo".
 
+### Dos módulos separados: Proyecto por Producto / Proyecto por Cliente
+- **Por Producto:** todo lo anterior (sistemas → proyectos → tareas). Un proyecto es
+  "por producto" si `proyecto.cliente_id IS NULL`.
+- **Por Cliente:** **clientes** con sus proyectos (cobrables, con fechas) + un
+  proyecto contenedor **"Asistencias – {cliente}"** para las asistencias sueltas de
+  Jira. Las tareas referencian el **producto** (= sistema). Mismo grid/cronograma.
+- Los módulos están **separados a propósito** (no entorpecer lo existente); se
+  unirán en una fase futura. Ver sección "Módulo por Cliente".
+
 ---
 
 ## Cómo debes comunicarte conmigo (IMPORTANTE)
@@ -45,15 +54,22 @@ Dos roles, definidos en el catálogo de responsables (`responsable.rol`):
 - El menú lateral muestra el usuario logueado y botón **"Salir"**.
 - Estado de sesión global (composable/store) con usuario actual y rol; chequeo de
   rol centralizado (ej. `esPM`).
+- **Tipo de proyecto (modo):** tras validar el correo, el **PM** elige
+  "Proyecto por Producto" o "Proyecto por Cliente" (`usuario.modo` en la sesión;
+  puede cambiarlo luego con "⇄ Cambiar a…" en el menú). **Los no-PM entran SIEMPRE
+  en modo Cliente** (por ahora). Chequeo centralizado: `usePermisos().esModoCliente`.
+  Una sesión PM antigua sin modo guardado cae en Producto.
 
 ### Matriz de permisos (aplicada en FRONTEND + BACKEND)
 **Solo PM puede:**
 - Editar **fechas** de tarea (`inicio`/`fin`), incluido el arrastre de barras.
 - **Editar** tarea de proyecto: `titulo` y `responsable_id`.
 - **Eliminar** tarea de proyecto.
+- Cambiar el **sistema/producto** de una tarea (`sistema_id`).
 - Crear / editar / eliminar **proyecto**.
-- Administrar catálogos **estado** y **responsable**.
+- Administrar catálogos **estado**, **responsable** y **cliente**.
 - Ver la sección **Administración** del menú lateral y la vista **Equipo**.
+- Usar **Asistencias Jira** / "Sincronizar con Jira" en proyectos de cliente.
 
 **RESPONSABLE (y PM) pueden:**
 - **Crear** tarea.
@@ -64,7 +80,27 @@ Dos roles, definidos en el catálogo de responsables (`responsable.rol`):
 
 Nota sobre el PUT de tarea: ruta multiuso. El backend permite a RESPONSABLE
 cambiar `estado_id`, pero rechaza (403) si intenta cambiar `titulo`,
-`responsable_id`, `inicio` o `fin` (solo PM) — salvo la excepción de tarea libre.
+`responsable_id`, `inicio`, `fin` o `sistema_id` (solo PM) — salvo la excepción de
+tarea libre.
+
+### "Solo lo asignado" (no-PM, módulo por Cliente — aplicado en BACKEND)
+- Un no-PM ve un proyecto de cliente solo si es su **responsable** o tiene **alguna
+  tarea/subtarea asignada**; un cliente aparece si tiene ≥1 proyecto visible.
+- `GET /api/proyectos/:id` exige identidad: un no-PM recibe **403** en proyectos
+  donde no participa (y en cualquier proyecto por Producto).
+- Contadores/barra de Inicio y el resumen de avances cuentan **solo sus tareas**.
+- En el cronograma arranca en "Solo mis tareas" (puede pasar a "Ver todo").
+- Las asistencias importadas entran **sin asignar**: hasta que el PM las asigne,
+  ningún responsable las ve.
+
+### Separación de datos por modo
+`api.js` envía la cabecera **`X-Modo`** (`PRODUCTO`|`CLIENTE`); `server/modo.js`
+(`modoDe`, `condicionModo`) la interpreta — **un no-PM siempre es CLIENTE** aunque la
+cabecera diga otra cosa — y filtra por `proyecto.cliente_id IS [NOT] NULL`.
+- Filtran por modo: Por vencer, Mi día, mi daily, Dailies, resumen de avances.
+  Tareas libres salen en ambos modos. Cronograma de sistema: siempre solo Producto.
+- **NO** filtran (a propósito): Trabajando ahora y Equipo (el máximo de 2 es por
+  persona, no por modo), `jira-importadas` (anti-duplicados global), mis-libres.
 
 ### Seguridad de backend — control de acceso interno (decisión consciente)
 - El frontend envía la identidad del usuario en cada petición mediante una
@@ -83,7 +119,8 @@ cambiar `estado_id`, pero rechaza (403) si intenta cambiar `titulo`,
 
 - **Frontend:** Vue 3 + Vite. **Siempre Composition API con `<script setup>`.**
 - **Backend:** Node.js + Express (API REST).
-- **Base de datos:** SQLite (`server/db.sqlite`) con `better-sqlite3`.
+- **Base de datos:** SQLite (`server/data/db.sqlite`) con `better-sqlite3`.
+  Respaldos manuales previos a migraciones en `server/data/db.respaldo-*.sqlite`.
 - **Integración:** Jira Cloud REST API v3 (ver Fase 1). Windows, VS Code, Node v24.
 - **Puertos:** backend `http://localhost:3001`, frontend (Vite) `http://localhost:5173`.
 - **Secretos:** credenciales de Jira en `.env` (NO en el repo; en `.gitignore`;
@@ -108,35 +145,52 @@ seguimiento/
     index.js
     db.js               <- conexión + tablas + migraciones
     seed.js
+    modo.js             <- modo Producto/Cliente por petición (cabecera X-Modo)
+    asistencias.js      <- regla única "¿es asistencia?" (jira_key con prefijo PA-)
+    middleware/identidad.js <- identidad (cabecera X-Usuario-Correo) + soloPM
     routes/             <- tareas.js, avances.js, proyectos.js, sistemas.js,
-                           responsables.js, estados.js, jira.js, auth/identidad...
+                           responsables.js, estados.js, jira.js, clientes.js
+    data/db.sqlite      <- base de datos (no versionada)
   client/
     src/
-      router.js
-      api.js            <- todas las llamadas envían la cabecera de identidad
+      router.js         <- guard de sesión + meta soloProducto / soloPM
+      api.js            <- todas las llamadas envían cabeceras X-Usuario-Correo y X-Modo
       fechas.js         <- helpers de rango/ventana de tiempo
-      composables/      <- sesión/usuario actual, chequeo de rol
+      mapeoEstadoJira.js
+      dailyEquipo.js    <- agrupamiento del daily (compartido mi daily / Dailies)
+      composables/      <- useSesion (usuario + modo), usePermisos (esPM, esModoCliente),
+                           useMiDia, useTrabajandoAhora
       components/
         AppLayout.vue         <- menú lateral "PROYECTOS AICOM" (colapsable) + usuario/Salir
-                                 monta global: BannerTrabajandoAhora, BannerMiDia, ModalTrabajandoAhora
+                                 + "⇄ Cambiar a…" (PM). Monta global: BannerTrabajandoAhora,
+                                 BannerMiDia, ModalTrabajandoAhora
         GridSeguimiento.vue   <- grid de cronograma REUTILIZABLE
         FilaTarea.vue
         CeldaBarra.vue
+        DrawerBitacora.vue
+        ChipEstadoProyecto.vue
+        FormularioProyecto.vue    <- nuevo proyecto (prop opcional `cliente`)
         BannerMiDia.vue
         BannerTrabajandoAhora.vue
         ModalMiDaily.vue
         ModalTrabajandoAhora.vue
         ModalGenerarResumen.vue
+        ModalSincronizarJira.vue  <- sincronizar por responsable (módulo Producto)
+        SincronizarAsistencias.vue <- sincronizar por Organización (módulo Cliente)
         ModalDialogo.vue
       views/
-        ListaSistemas.vue     <- Inicio: 3 zonas + filtro de estado + "Crear proyecto"
+        Inicio.vue            <- elige ListaSistemas o ListaClientes según el modo
+        ListaSistemas.vue     <- Inicio Producto: 3 zonas + filtro de estado + "Crear proyecto"
+        ListaClientes.vue     <- Inicio Cliente: tarjeta por cliente (avance, pendientes, proyectos)
         DetalleProyecto.vue   <- cronograma de UN proyecto (usa GridSeguimiento)
         DetalleSistema.vue    <- lista de proyectos del sistema + botón cronograma
         SistemaCronograma.vue <- cronograma unificado del sistema
         PorVencer.vue         <- lista de tareas por vencer (semáforo)
         MiDia.vue             <- vista personal: avances rápidos + tareas libres + daily
+        TableroDailies.vue    <- daily de todos los recursos (módulo Producto)
         Equipo.vue            <- tablero por recurso (solo PM)
-        AdminEstados.vue / AdminResponsables.vue / Login.vue
+        AsistenciasJira.vue   <- importar asistencias PA por cliente (solo PM, modo Cliente)
+        AdminEstados.vue / AdminResponsables.vue / AdminClientes.vue / Login.vue
 ```
 
 ---
@@ -154,9 +208,24 @@ seguimiento/
 - El estado de PROYECTO es distinto del estado de TAREA (no se unifican).
 - *Pendiente futuro (no urgente):* sugerir cerrar proyecto cuando todas sus tareas
   estén Finalizadas. No implementado.
+- `cliente_id` (FK nullable → `cliente`): NULL = proyecto **por Producto**; con valor
+  = proyecto **de ese cliente** (no aparece en Inicio/Sistemas por Producto).
+- `es_asistencias` (INTEGER DEFAULT 0): marca el **contenedor "Asistencias –
+  {cliente}"** (uno por cliente, creado junto con el cliente en la misma
+  transacción). No se renombra (lo gobierna el nombre del cliente) ni se borra
+  suelto (solo junto con su cliente).
+
+**cliente** (catálogo, módulo por Cliente): `id`, `nombre` (UNIQUE),
+`organizacion_jira` (nullable — nombre de la Organización en Jira Service
+Management, para traer sus asistencias), `activo`, `orden`
+- Borrar cliente = borra sus proyectos y luego el cliente (transacción); falla si
+  algún proyecto tiene tareas (marcarlo inactivo en su lugar).
 
 **proyecto_sistema** (puente N:M, 0..N): `proyecto_id`, `sistema_id` — PK compuesta.
 - El tipo de proyecto se deriva contando filas: 0=sin sistema, 1=propio, >1=general.
+- En proyectos de cliente, los sistemas vinculados se llaman **"Productos"** en la UI
+  (mismo dato). Se eligen al crear y en "Editar proyecto".
+- Desvincular un sistema se rechaza (en código) si hay tareas del proyecto con él.
 
 **estado** (catálogo GLOBAL de TAREAS): `id`, `nombre`, `color` (hex), `orden`
 - Semilla: Finalizado, En Curso, Pendiente, Pruebas, Stand By.
@@ -169,7 +238,8 @@ seguimiento/
 **tarea**: `id`, `proyecto_id` (FK, NULLABLE), `sistema_id` (FK, NULLABLE),
 `tarea_padre_id` (FK, nullable → subtarea), `titulo`, `responsable_id` (FK),
 `estado_id` (FK), `inicio` (ISO, nullable), `fin` (ISO, nullable),
-`prioridad` (int, nullable), `jira_key` (nullable), `orden`,
+`prioridad` (int, nullable — **oculto en la UI por ahora**, `MOSTRAR_PRIORIDAD` en
+`GridSeguimiento.vue`; el dato se conserva), `jira_key` (nullable), `orden`,
 `trabajando_ahora` (INTEGER DEFAULT 0),
 `estado_cambiado_en` (TEXT DEFAULT datetime('now')),
 `es_libre` (INTEGER DEFAULT 0),
@@ -179,7 +249,17 @@ seguimiento/
   nulo solo es válida si es libre).
 - **Índice único parcial** `idx_tarea_jira_key` sobre `jira_key WHERE jira_key IS
   NOT NULL` (anti-duplicados Jira).
-- FK compuesta `(proyecto_id, sistema_id)` → `proyecto_sistema`.
+- FK simple `sistema_id` → `sistema`. (Hubo una FK compuesta `(proyecto_id,
+  sistema_id)` → `proyecto_sistema`; se **quitó** reconstruyendo la tabla porque la
+  regla pasó a ser condicional — ver abajo.)
+- **Regla del sistema de una tarea** (en código, `errorSistemaDeTarea()` en
+  `tareas.js`, usada al crear y al editar):
+  - `sistema_id` NULL ("sin sistema") → siempre válido.
+  - El proyecto **tiene** sistemas vinculados → solo uno de ellos.
+  - El proyecto **no tiene ninguno** → cualquier sistema del catálogo.
+- **Cambiar el sistema** de una tarea (PUT `sistema_id`, solo PM): sus subtareas se
+  mueven con ella en la misma transacción. Una subtarea no puede cambiarlo (hereda
+  del padre); una tarea libre no tiene sistema.
 - `estado_cambiado_en`: se actualiza SOLO cuando cambia `estado_id` (vía
   `valorEstadoCambiadoEn()`, centralizado en `tareas.js`; lo tocan 3 flujos: PUT
   normal, soltar-trabajando, e importación Jira). NO cambia con otras ediciones.
@@ -190,6 +270,9 @@ seguimiento/
 - Subtarea hereda proyecto/sistema del padre; solo un nivel.
 - Tarea sin `inicio`/`fin` no dibuja barra ni es arrastrable.
 - `jira_key`: marca de "ya migrada" (evita reimportar duplicados).
+- **Asistencia vs tarea de proyecto** (derivado, sin columna): es **asistencia** si
+  `jira_key` empieza por `{JIRA_PROJECT_KEY_ASISTENCIA}-` (ej. `PA-`); todo lo demás
+  (manual o de TA) es tarea de proyecto. Regla única en `server/asistencias.js`.
 
 **avance** (bitácora por tarea): `id`, `tarea_id` (FK), `fecha` (ISO, default hoy),
 `texto`, `tipo` (TEXT DEFAULT 'Avance'), `autor_id` (FK), `creado_en`
@@ -205,6 +288,9 @@ se crean como `tarea`).
 - `ESTADOS_PAUSA_VALIDOS`: Pendiente / Stand By.
 - Editar/borrar avance: permitido al **autor** o al **PM**.
 - Editar título/borrar tarea libre: permitido a su **dueño** aunque no sea PM.
+- Sistema de una tarea según los sistemas vinculados al proyecto
+  (`errorSistemaDeTarea`, ver tabla `tarea`).
+- No desvincular un sistema de un proyecto si tiene tareas con él.
 
 ---
 
@@ -228,9 +314,16 @@ Avance azul suave · Bloqueo rojo `#DC2626` · Riesgo ámbar `#D97706` · Nota g
 
 ## Interfaz
 
-**Menú lateral** (`AppLayout.vue`, "PROYECTOS AICOM", colapsable):
-- **Seguimiento de Proyectos:** Inicio, Por vencer, Mi día, Equipo (solo PM).
-- **Administración (solo PM):** Estados, Responsables, botón "Crear proyecto".
+**Menú lateral** (`AppLayout.vue`, "PROYECTOS AICOM", colapsable), según el modo:
+- **Modo Producto — "Seguimiento de Proyectos":** Inicio, Por vencer, Mi día,
+  Dailies, Equipo (solo PM), "⇄ Cambiar a Por Cliente" (solo PM).
+- **Modo Cliente — "Proyectos por Cliente":** Inicio, Por vencer, Mi día,
+  Asistencias Jira (solo PM), "⇄ Cambiar a Por Producto" (solo PM).
+- **Administración (solo PM, ambos modos):** Estados, Responsables, Clientes,
+  botón "Crear proyecto" (solo modo Producto).
+- Router: rutas `meta.soloProducto` (sistemas, cronograma de sistema, Equipo,
+  Dailies) redirigen a Inicio en modo Cliente; `meta.soloPM` (Asistencias Jira)
+  redirige si no es PM.
 Abajo: usuario logueado + "Salir".
 
 ### Inicio (`ListaSistemas.vue`)
@@ -248,7 +341,18 @@ Usado por vista de proyecto y cronograma de sistema.
 - Escala mes/día L-V; barra por color de estado, llena el alto de la fila.
 - Marca de "hoy" resaltada (no parte la barra).
 - **Toggle "Ver todo / Solo mis tareas"** (filtra por responsable; muestra padre
-  si alguna subtarea es suya; default "Ver todo").
+  si alguna subtarea es suya; default "Ver todo", salvo prop `soloMiasAlInicio`
+  — activa para no-PM en proyectos de cliente).
+- **Grupos:** por sistema vinculado. Proyecto **sin** sistemas vinculados → por el
+  sistema de cada tarea + grupo "Sin sistema" (siempre presente). En proyectos de
+  cliente: grupo **"📥 Asistencias Jira"** primero (sin "+ agregar", solo entran
+  desde Jira), luego por producto, y "Sin producto". Un grupo puede llevar
+  `sinAgregar: true`.
+- **Modal Nueva/Editar tarea:** selector **Sistema** (o "Producto" en clientes) con
+  los sistemas vinculados, o TODO el catálogo si el proyecto no tiene ninguno, más
+  "— Sin sistema —". Preseleccionado con el grupo. Subtarea: muestra el heredado
+  (solo lectura). Props opcionales `sistemas` / `etiquetaSistema`: sin ellas
+  (cronograma de sistema) no hay selector.
 - **Clic en tarea** → abre drawer de bitácora. (El clic se distingue del arrastre
   por un **umbral de ~6px**: menos = clic/abrir bitácora, más = arrastre.)
 - Las **tareas libres NO aparecen** aquí (filtro `es_libre = 0`).
@@ -322,10 +426,64 @@ Endpoint `GET /api/responsables/equipo`.
 
 ### Resumen de avances (`ModalGenerarResumen`)
 Botón "Generar resumen" en Inicio. Selectores: rango (Hoy/Semana/Mes/Personalizado)
-y alcance (proyecto/sistema/todos). Texto agrupado por proyecto→tarea→avances, con
-**sección destacada de Bloqueos y Riesgos arriba**, cada avance con su tipo. Botón
-"Copiar". Endpoint
-`GET /api/avances/resumen?desde=&hasta=&alcance=todos|proyecto|sistema&proyectoId=&sistemaId=`.
+y alcance (proyecto/sistema/todos; en modo Cliente: todos los clientes / un cliente
+/ un proyecto). Texto agrupado por proyecto→tarea→avances, con
+**sección destacada de Bloqueos y Riesgos arriba**, cada avance con su tipo; las
+tareas de Jira llevan su clave delante (ej. "PA-20556 …"). Botón "Copiar".
+- `abrir({ clienteId })` → preseleccionado en ese cliente (botón "📋 Resumen" de la
+  tarjeta del cliente).
+- `abrir({ proyectoId, desde })` → alcance **fijo** en ese proyecto (sin selector),
+  rango personalizado desde `desde` hasta hoy: botón **"📋 Avances del proyecto"**
+  en `DetalleProyecto` (desde el inicio del proyecto, o inicio de mes si no tiene).
+- Un no-PM resume solo sus propias tareas.
+Endpoint
+`GET /api/avances/resumen?desde=&hasta=&alcance=todos|proyecto|sistema|cliente&proyectoId=&sistemaId=&clienteId=`.
+
+### Dailies (`TableroDailies.vue`, módulo Producto)
+Daily de todos los recursos a la vez (misma lógica de 4 secciones que "Generar mi
+daily", compartida en `dailyEquipo.js`). Endpoint `GET /api/tareas/daily-equipo?desde=`.
+
+---
+
+## Módulo por Cliente (IMPLEMENTADO)
+
+### Administración › Clientes (`AdminClientes.vue`, solo PM)
+Alta/edición/baja de clientes con su **Organización de Jira**. Crear cliente crea su
+contenedor "Asistencias – {cliente}". Endpoints `GET/POST/PUT/DELETE /api/clientes`.
+
+### Inicio por Cliente (`ListaClientes.vue`)
+Una tarjeta por cliente activo:
+- **Barra de avance** apilada por estado de tarea + % finalizado + leyenda.
+- **Pendientes** (todo lo NO Finalizado) separados: "📥 Asistencias pendientes" vs
+  "🛠 Tareas pendientes" (ver regla asistencia vs tarea).
+- "📥 Asistencias" primero (siempre visible) + proyectos del cliente (con chip de
+  estado y filtro de estado de proyecto, "No finalizados" default).
+- "+ Nuevo proyecto" (solo PM; `FormularioProyecto` con `cliente`, sistemas
+  presentados como "Productos") y "📋 Resumen".
+Endpoint `GET /api/clientes/tablero` (clientes + proyectos + `porEstado` +
+`asistenciasPendientes`/`tareasPendientes`; filtrado "solo lo asignado" para no-PM).
+
+### Proyecto de cliente (`DetalleProyecto.vue`)
+Mismo cronograma. Cabecera "Cliente: X". "Editar" permite elegir **Productos**
+(el contenedor no se renombra). "⇄ Sincronizar con Jira" (solo PM) usa
+`SincronizarAsistencias` por la Organización del cliente e importa **a ese
+proyecto** (no el modal por responsable).
+
+### Asistencias Jira (`AsistenciasJira.vue` + `SincronizarAsistencias.vue`, solo PM)
+- Eliges un cliente (con `organizacion_jira`) y se traen **todas** sus asistencias
+  abiertas del espacio PA, **sin filtrar por responsable ni producto**.
+- Mismo esquema que Sincronizar: **Nuevas** (checks premarcados) + **Cambios de
+  estado**; una sola confirmación. Búsqueda automática al abrir + "↻ Volver a buscar".
+- Nuevas se crean en el contenedor del cliente (o en el proyecto desde el que se
+  sincroniza): **sin asignar**, **sin producto**, `inicio = fin = creado` (Jira).
+- Asistencias de Jira **sin Organización** (típicas de las que entran por correo)
+  no aparecen en ningún cliente (decisión consciente).
+- Endpoint `GET /api/jira/asistencias-cliente?clienteId=&clavesSeguidas=` (soloPM):
+  JQL `project = PA AND Organizations = "{org}" AND (statusCategory != Done OR key
+  in (claves seguidas del cliente))`. La búsqueda paginada es la misma función
+  `buscarIssues()` que usa `/api/jira/issues`.
+- Datos de Jira (instancia AICOM): Organización = `customfield_10002`; "Tipo de
+  Asistencia" = `customfield_11048` (no se usa por ahora).
 
 ---
 
@@ -387,7 +545,7 @@ devueltos recortados a `YYYY-MM-DD` como `creado`/`vence`.
 
 **Anti-duplicados:** por `jira_key` (índice único parcial). `GET
 /api/tareas/jira-importadas` expone las tareas ya migradas con su estado local
-(`id, jira_key, titulo, estado_id, estado_nombre`), usado para clasificar
+(`id, jira_key, titulo, estado_id, proyecto_id, cliente_id, estado_nombre`), usado para clasificar
 nuevas/cambios/al-día. No se pueden resubir como nuevas.
 
 **Técnico:** Basic auth con email+token en `.env` (el correo de auth es distinto
@@ -418,8 +576,32 @@ paginación `nextPageToken`, `fields` explícitos). Protegido con middleware de 
 14. **[HECHO]** Sincronizar con Jira unificado: importar issues nuevos y
     actualizar el estado de los ya importados en una sola acción/confirmación
     (`ModalSincronizarJira.vue`, ver Fase 1).
+15. **[HECHO]** Dailies: tablero con el daily de todos los recursos.
+16. **[HECHO]** Módulo por Cliente (separado del de Producto):
+    1. Catálogo de clientes + contenedor de asistencias (`cliente`,
+       `proyecto.cliente_id`, `proyecto.es_asistencias`).
+    2. Selector de tipo de proyecto al login + menú según modo; 2b: datos
+       separados por modo (`X-Modo`).
+    3. Inicio por cliente (barra de avance, proyectos, productos); 3b: resumen de
+       avances por cliente.
+    4. Asistencias Jira por Organización (pantalla + Sincronizar en proyecto de
+       cliente); asistencias vs tareas de proyecto separadas (grupo propio y
+       pendientes por tipo).
+    5. "Solo lo asignado" para no-PM (backend).
+17. **[HECHO]** Sistema por tarea: elegir/cambiar sistema (o "sin sistema") al
+    crear/editar; en proyectos sin sistemas vinculados vale cualquiera (migración
+    que quitó la FK compuesta).
+18. **[HECHO]** Botón "📋 Avances del proyecto" en el detalle de proyecto.
+19. **[HECHO]** Campo Prioridad oculto en el modal de tarea.
 
 ### Pendientes / decisiones
+- **[FUTURO] Unir módulos Producto y Cliente** (hoy separados a propósito; los
+  no-PM solo usan el modo Cliente).
+- **[FUTURO] Costos/campos económicos** de proyectos de cliente cobrables (fuera de
+  alcance por ahora).
+- **[OPCIONAL] Asistencias con producto:** se podría preclasificar el producto al
+  importar usando "Tipo de Asistencia" de Jira (hoy entran sin producto, decisión
+  del PM).
 - **[PENDIENTE — a discutir] Seguimiento por Slack** (que las conversaciones de Slack
   actualicen avances). Feature grande, sin diseñar.
 - **[PENDIENTE] Sesión técnica:** documentación de arquitectura/BD + despliegue a
