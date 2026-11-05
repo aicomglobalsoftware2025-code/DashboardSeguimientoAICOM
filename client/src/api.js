@@ -103,10 +103,11 @@ export const api = {
     crear: (tareaId, datos) => peticion(`/tareas/${tareaId}/avances`, { method: 'POST', body: JSON.stringify(datos) }),
     actualizar: (id, datos) => peticion(`/avances/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
     borrar: (id) => peticion(`/avances/${id}`, { method: 'DELETE' }),
-    resumen: ({ desde, hasta, alcance, proyectoId, sistemaId }) => {
+    resumen: ({ desde, hasta, alcance, proyectoId, sistemaId, clienteId }) => {
       const params = new URLSearchParams({ desde, hasta, alcance });
       if (proyectoId) params.set('proyectoId', proyectoId);
       if (sistemaId) params.set('sistemaId', sistemaId);
+      if (clienteId) params.set('clienteId', clienteId);
       return peticion(`/avances/resumen?${params.toString()}`);
     },
   },

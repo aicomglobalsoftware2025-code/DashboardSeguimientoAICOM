@@ -13,14 +13,14 @@ function puedeEditar(avance, usuario) {
   return avance.autor_id === usuario.id || usuario.rol === 'PM';
 }
 
-const ALCANCES_VALIDOS = ['todos', 'proyecto', 'sistema'];
+const ALCANCES_VALIDOS = ['todos', 'proyecto', 'sistema', 'cliente'];
 
 // Fase 2: datos crudos para el botón "Generar resumen" (el texto final se
 // arma en el frontend, igual que el semáforo de "Por vencer"). Protegido
 // solo con identidad — cualquier usuario logueado puede generar un resumen,
 // no es una vista exclusiva de PM.
 avancesRouter.get('/resumen', identidad, (req, res) => {
-  const { desde, hasta, alcance, proyectoId, sistemaId } = req.query;
+  const { desde, hasta, alcance, proyectoId, sistemaId, clienteId } = req.query;
 
   if (!desde || !hasta) return res.status(400).json({ error: 'desde y hasta son obligatorios' });
   if (!ALCANCES_VALIDOS.includes(alcance)) {
@@ -28,6 +28,7 @@ avancesRouter.get('/resumen', identidad, (req, res) => {
   }
   if (alcance === 'proyecto' && !proyectoId) return res.status(400).json({ error: 'proyectoId es obligatorio para alcance=proyecto' });
   if (alcance === 'sistema' && !sistemaId) return res.status(400).json({ error: 'sistemaId es obligatorio para alcance=sistema' });
+  if (alcance === 'cliente' && !clienteId) return res.status(400).json({ error: 'clienteId es obligatorio para alcance=cliente' });
 
   let filtroExtra = '';
   const params = [desde, hasta];
@@ -39,10 +40,21 @@ avancesRouter.get('/resumen', identidad, (req, res) => {
     // tarea.sistema_id ya identifica el sistema sin necesidad de otro JOIN.
     filtroExtra = 'AND t.sistema_id = ?';
     params.push(sistemaId);
+  } else if (alcance === 'cliente') {
+    // Módulo por Cliente: todos los proyectos del cliente (incluido su
+    // contenedor de asistencias).
+    filtroExtra = 'AND p.cliente_id = ?';
+    params.push(clienteId);
+  }
+
+  // "Solo lo asignado" (Paso 5): un no-PM resume solo sus propias tareas.
+  if (req.usuario.rol !== 'PM') {
+    filtroExtra += ' AND t.responsable_id = ?';
+    params.push(req.usuario.id);
   }
 
   const filas = db.prepare(`
-    SELECT a.fecha, a.texto, a.tipo, t.titulo AS tarea_titulo, p.nombre AS proyecto_nombre, r.nombre AS autor_nombre
+    SELECT a.fecha, a.texto, a.tipo, t.titulo AS tarea_titulo, t.jira_key, p.nombre AS proyecto_nombre, r.nombre AS autor_nombre
     FROM avance a
     JOIN tarea t ON t.id = a.tarea_id
     JOIN proyecto p ON p.id = t.proyecto_id

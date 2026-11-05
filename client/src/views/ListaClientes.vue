@@ -6,6 +6,7 @@ import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import FormularioProyecto from '../components/FormularioProyecto.vue';
 import ChipEstadoProyecto from '../components/ChipEstadoProyecto.vue';
+import ModalGenerarResumen from '../components/ModalGenerarResumen.vue';
 import { api } from '../api.js';
 import { usePermisos } from '../composables/usePermisos.js';
 
@@ -72,6 +73,16 @@ const tarjetas = computed(() =>
   })
 );
 
+// Resumen de avances (3b): general o de un cliente concreto. Los proyectos
+// del selector "Un proyecto" son los de cliente que este usuario ve.
+const modalResumenRef = ref(null);
+const proyectosParaResumen = computed(() =>
+  clientes.value.flatMap((c) => c.proyectos.map((p) => ({ id: p.id, nombre: p.nombre })))
+);
+function abrirResumen(cliente) {
+  modalResumenRef.value.abrir(cliente ? { clienteId: cliente.id } : {});
+}
+
 function abrirProyecto(id) {
   router.push({ name: 'detalle-proyecto', params: { id } });
 }
@@ -96,16 +107,19 @@ async function nuevoProyecto(cliente) {
     <template v-else>
       <div class="barra-superior">
         <h2 class="zona-titulo">Clientes</h2>
-        <label class="selector-estado">
-          Estado
-          <select v-model="filtroEstado">
-            <option value="no_finalizados">No finalizados</option>
-            <option value="todos">Todos</option>
-            <option value="finalizados">Solo finalizados</option>
-            <option value="activos">Solo activos</option>
-            <option value="inactivos">Solo inactivos</option>
-          </select>
-        </label>
+        <div class="controles-superior">
+          <label class="selector-estado">
+            Estado
+            <select v-model="filtroEstado">
+              <option value="no_finalizados">No finalizados</option>
+              <option value="todos">Todos</option>
+              <option value="finalizados">Solo finalizados</option>
+              <option value="activos">Solo activos</option>
+              <option value="inactivos">Solo inactivos</option>
+            </select>
+          </label>
+          <button class="primario" @click="abrirResumen(null)">📋 Generar resumen</button>
+        </div>
       </div>
 
       <p v-if="tarjetas.length === 0" class="vacio">
@@ -156,11 +170,15 @@ async function nuevoProyecto(cliente) {
             </li>
           </ul>
 
-          <button v-if="esPM" class="nuevo-proyecto" @click="nuevoProyecto(c)">+ Nuevo proyecto</button>
+          <div class="acciones-tarjeta">
+            <button v-if="esPM" @click="nuevoProyecto(c)">+ Nuevo proyecto</button>
+            <button @click="abrirResumen(c)">📋 Resumen</button>
+          </div>
         </article>
       </div>
 
       <FormularioProyecto ref="formularioRef" :cliente="clienteParaNuevo" @creado="cargar" />
+      <ModalGenerarResumen ref="modalResumenRef" :proyectos="proyectosParaResumen" :clientes="clientes" />
     </template>
   </section>
 </template>
@@ -294,8 +312,18 @@ async function nuevoProyecto(cliente) {
   font-size: 0.75rem;
   opacity: 0.7;
 }
-.nuevo-proyecto {
-  align-self: flex-start;
+.controles-superior {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.acciones-tarjeta {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.acciones-tarjeta button {
   font-size: 0.8rem;
 }
 .vacio {

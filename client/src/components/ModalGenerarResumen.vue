@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, watch, computed } from 'vue';
 import ModalDialogo from './ModalDialogo.vue';
 import { api } from '../api.js';
 import { hoyISO, semanaActualISO, inicioDeMesActualISO, finDeMesActualISO, formatoCorto } from '../fechas.js';
@@ -9,8 +9,12 @@ import { hoyISO, semanaActualISO, inicioDeMesActualISO, finDeMesActualISO, forma
 // (encabezado, sección de bloqueos/riesgos, detalle agrupado) se arma aquí.
 const props = defineProps({
   proyectos: { type: Array, required: true },
-  sistemas: { type: Array, required: true },
+  sistemas: { type: Array, default: () => [] },
+  // Módulo por Cliente: si viene la lista de clientes, el alcance es
+  // Todos los clientes / Un cliente / Un proyecto (sin "Un sistema").
+  clientes: { type: Array, default: null },
 });
+const modoCliente = computed(() => props.clientes !== null);
 
 const mostrar = ref(false);
 
@@ -34,22 +38,26 @@ watch(rangoTipo, (tipo) => {
   }
 });
 
-const alcanceTipo = ref('todos'); // 'todos' | 'proyecto' | 'sistema'
+const alcanceTipo = ref('todos'); // 'todos' | 'proyecto' | 'sistema' | 'cliente'
 const proyectoId = ref('');
 const sistemaId = ref('');
+const clienteId = ref('');
 
 const generando = ref(false);
 const error = ref(null);
 const texto = ref(null);
 const copiado = ref(false);
 
-function abrir() {
+// opciones.clienteId (opcional): abre ya con ese cliente elegido (botón
+// "Resumen" de la tarjeta del cliente).
+function abrir(opciones = {}) {
   rangoTipo.value = 'hoy';
   desde.value = hoyISO();
   hasta.value = hoyISO();
-  alcanceTipo.value = 'todos';
+  alcanceTipo.value = opciones.clienteId ? 'cliente' : 'todos';
   proyectoId.value = '';
   sistemaId.value = '';
+  clienteId.value = opciones.clienteId ?? '';
   error.value = null;
   texto.value = null;
   copiado.value = false;
@@ -65,7 +73,10 @@ function etiquetaAlcance() {
   if (alcanceTipo.value === 'sistema') {
     return props.sistemas.find((s) => s.id === Number(sistemaId.value))?.nombre ?? 'Sistema';
   }
-  return 'Todos los proyectos';
+  if (alcanceTipo.value === 'cliente') {
+    return `Cliente ${props.clientes?.find((c) => c.id === Number(clienteId.value))?.nombre ?? ''}`.trim();
+  }
+  return modoCliente.value ? 'Todos los clientes' : 'Todos los proyectos';
 }
 
 // Agrupa una lista plana de avances en Map(proyecto -> Map(tarea -> [avances])).
@@ -76,8 +87,10 @@ function agruparPorProyectoYTarea(avances) {
   for (const a of avances) {
     if (!porProyecto.has(a.proyecto_nombre)) porProyecto.set(a.proyecto_nombre, new Map());
     const porTarea = porProyecto.get(a.proyecto_nombre);
-    if (!porTarea.has(a.tarea_titulo)) porTarea.set(a.tarea_titulo, []);
-    porTarea.get(a.tarea_titulo).push(a);
+    // Con clave de Jira delante (ej. "PA-20556 Error ..."): útil para el cliente.
+    const tarea = a.jira_key ? `${a.jira_key} ${a.tarea_titulo}` : a.tarea_titulo;
+    if (!porTarea.has(tarea)) porTarea.set(tarea, []);
+    porTarea.get(tarea).push(a);
   }
   return porProyecto;
 }
@@ -130,6 +143,7 @@ async function generar() {
       alcance: alcanceTipo.value,
       proyectoId: alcanceTipo.value === 'proyecto' ? proyectoId.value : undefined,
       sistemaId: alcanceTipo.value === 'sistema' ? sistemaId.value : undefined,
+      clienteId: alcanceTipo.value === 'cliente' ? clienteId.value : undefined,
     });
     texto.value = construirTexto(avances);
   } catch (e) {
@@ -169,11 +183,25 @@ async function copiar() {
 
       <p>
         <label>Alcance</label><br />
-        <select v-model="alcanceTipo">
+        <select v-if="modoCliente" v-model="alcanceTipo">
+          <option value="todos">Todos los clientes</option>
+          <option value="cliente">Un cliente</option>
+          <option value="proyecto">Un proyecto</option>
+        </select>
+        <select v-else v-model="alcanceTipo">
           <option value="todos">Todos los proyectos</option>
           <option value="proyecto">Este proyecto</option>
           <option value="sistema">Un sistema</option>
         </select>
+      </p>
+      <p v-if="alcanceTipo === 'cliente'">
+        <label>
+          Cliente<br />
+          <select v-model="clienteId" required>
+            <option value="" disabled>Elige un cliente...</option>
+            <option v-for="c in clientes" :key="c.id" :value="c.id">{{ c.nombre }}</option>
+          </select>
+        </label>
       </p>
       <p v-if="alcanceTipo === 'proyecto'">
         <label>
@@ -198,7 +226,7 @@ async function copiar() {
         <button
           type="submit"
           class="primario"
-          :disabled="generando || (alcanceTipo === 'proyecto' && !proyectoId) || (alcanceTipo === 'sistema' && !sistemaId)"
+          :disabled="generando || (alcanceTipo === 'proyecto' && !proyectoId) || (alcanceTipo === 'sistema' && !sistemaId) || (alcanceTipo === 'cliente' && !clienteId)"
         >
           {{ generando ? 'Generando...' : 'Generar resumen' }}
         </button>
