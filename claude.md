@@ -182,6 +182,7 @@ seguimiento/
         Inicio.vue            <- elige ListaSistemas o ListaClientes según el modo
         ListaSistemas.vue     <- Inicio Producto: 3 zonas + filtro de estado + "Crear proyecto"
         ListaClientes.vue     <- Inicio Cliente: tarjeta por cliente (avance, pendientes, proyectos)
+        ClienteCronograma.vue <- cronograma unificado del cliente (proyecto → aplicación + filtro)
         DetalleProyecto.vue   <- cronograma de UN proyecto (usa GridSeguimiento)
         DetalleSistema.vue    <- lista de proyectos del sistema + botón cronograma
         SistemaCronograma.vue <- cronograma unificado del sistema
@@ -463,6 +464,23 @@ Una tarjeta por cliente activo:
 Endpoint `GET /api/clientes/tablero` (clientes + proyectos + `porEstado` +
 `asistenciasPendientes`/`tareasPendientes`; filtrado "solo lo asignado" para no-PM).
 
+### Cronograma unificado del cliente (`ClienteCronograma.vue`)
+Clic en el **nombre del cliente** (tarjeta de Inicio) → ruta
+`/clientes/:id/cronograma`. Todas las tareas de todos sus proyectos en un solo
+cronograma, en **dos niveles**:
+- **Sección** (fila rosa) = "📥 Asistencias" (primero) y cada proyecto del cliente.
+- **Grupo** = aplicación dentro de la sección (orden del catálogo; "Sin aplicación"
+  al final). Subtareas siempre con su padre.
+- **Filtro "Aplicación"** (Todas / las usadas por el cliente / Sin aplicación):
+  oculta grupos y secciones vacíos.
+- Se ve y se actualiza (estado, responsable, fechas, bitácora); **sin "+ agregar"**:
+  las tareas se crean dentro de cada proyecto.
+- No-PM: solo proyectos donde participa (403 si ninguno); arranca en "Solo mis tareas".
+- `GridSeguimiento`: el 2º nivel es la prop opcional `grupo.seccion` (pinta una
+  fila de sección cuando cambia); sin ella el grid se ve como siempre.
+Endpoint `GET /api/clientes/:id/tareas` (`proyectosVisiblesPara()` compartida con
+`/tablero`).
+
 ### Proyecto de cliente (`DetalleProyecto.vue`)
 Mismo cronograma. Cabecera "Cliente: X". "Editar" permite elegir **Productos**
 (el contenedor no se renombra). "⇄ Sincronizar con Jira" (solo PM) usa
@@ -593,6 +611,8 @@ paginación `nextPageToken`, `fields` explícitos). Protegido con middleware de 
     que quitó la FK compuesta).
 18. **[HECHO]** Botón "📋 Avances del proyecto" en el detalle de proyecto.
 19. **[HECHO]** Campo Prioridad oculto en el modal de tarea.
+20. **[HECHO]** Cronograma unificado por cliente (Asistencias/proyecto → aplicación
+    + filtro por aplicación).
 
 ### Pendientes / decisiones
 - **[FUTURO] Unir módulos Producto y Cliente** (hoy separados a propósito; los
