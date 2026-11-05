@@ -301,3 +301,62 @@ if (!columnasProyectoCliente.includes('es_asistencias')) {
   db.exec('ALTER TABLE proyecto ADD COLUMN es_asistencias INTEGER NOT NULL DEFAULT 0');
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_proyecto_cliente ON proyecto(cliente_id)');
+
+// ---------------------------------------------------------------------------
+// Sistema de una tarea en proyectos SIN sistemas vinculados.
+// Regla nueva: si el proyecto tiene sistemas vinculados, la tarea solo puede
+// usar uno de ellos; si no tiene ninguno, puede usar CUALQUIER sistema del
+// catálogo. Es una regla condicional que una FK no puede expresar, así que la
+// FK compuesta (proyecto_id, sistema_id) -> proyecto_sistema se quita y la
+// regla se valida en código (routes/tareas.js, errorSistemaDeTarea). Queda la
+// FK simple sistema_id -> sistema(id). Reconstrucción de tabla (SQLite no
+// permite quitar una FK con ALTER), detectada por PRAGMA foreign_key_list:
+// no vuelve a correr en una base ya migrada.
+// ---------------------------------------------------------------------------
+const tieneFkCompuesta = db.prepare('PRAGMA foreign_key_list(tarea)').all().some((fk) => fk.table === 'proyecto_sistema');
+if (tieneFkCompuesta) {
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE tarea_nueva (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        proyecto_id      INTEGER REFERENCES proyecto(id),
+        sistema_id       INTEGER REFERENCES sistema(id),
+        tarea_padre_id   INTEGER REFERENCES tarea(id) ON DELETE CASCADE,
+        titulo           TEXT NOT NULL,
+        responsable_id   INTEGER REFERENCES responsable(id),
+        estado_id        INTEGER NOT NULL REFERENCES estado(id),
+        inicio           TEXT,
+        fin              TEXT,
+        prioridad        INTEGER,
+        jira_key         TEXT,
+        orden            INTEGER NOT NULL DEFAULT 0,
+        trabajando_ahora INTEGER NOT NULL DEFAULT 0,
+        estado_cambiado_en TEXT,
+        es_libre         INTEGER NOT NULL DEFAULT 0,
+        fecha_matricula  TEXT,
+        creado_en        TEXT,
+        CHECK (es_libre = 1 OR proyecto_id IS NOT NULL)
+      );
+    `);
+    db.exec(`
+      INSERT INTO tarea_nueva
+        (id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en, es_libre, fecha_matricula, creado_en)
+      SELECT
+        id, proyecto_id, sistema_id, tarea_padre_id, titulo, responsable_id, estado_id, inicio, fin, prioridad, jira_key, orden, trabajando_ahora, estado_cambiado_en, es_libre, fecha_matricula, creado_en
+      FROM tarea;
+    `);
+    db.exec('DROP TABLE tarea;');
+    db.exec('ALTER TABLE tarea_nueva RENAME TO tarea;');
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_tarea_proyecto_sistema ON tarea(proyecto_id, sistema_id);
+      CREATE INDEX IF NOT EXISTS idx_tarea_padre ON tarea(tarea_padre_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tarea_jira_key ON tarea(jira_key) WHERE jira_key IS NOT NULL;
+    `);
+    // Verificación de integridad dentro de la transacción: si algo quedó
+    // huérfano, se aborta y la base queda como estaba.
+    const huerfanos = db.prepare('PRAGMA foreign_key_check(tarea)').all();
+    if (huerfanos.length) throw new Error(`Migración tarea: ${huerfanos.length} referencias inválidas`);
+  })();
+  db.pragma('foreign_keys = ON');
+}

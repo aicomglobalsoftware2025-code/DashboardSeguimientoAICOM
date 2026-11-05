@@ -98,9 +98,23 @@ proyectosRouter.get('/:id', identidad, (req, res) => {
   // agrupar sus tareas — todas tienen sistema_id NULL — así que se arma un
   // único grupo explícito para que el grid tenga dónde mostrarlas y ofrecer
   // "+ agregar tarea".
-  const tareasPorSistema = sistemas.length > 0
-    ? sistemas.map((s) => ({ sistema: s, tareas: tareasRaiz.filter((t) => t.sistema_id === s.id) }))
-    : [{ sistema: null, tareas: tareasRaiz }];
+  // Proyecto SIN sistemas vinculados: sus tareas pueden usar cualquier
+  // sistema del catálogo (ver errorSistemaDeTarea en tareas.js), así que se
+  // agrupan por el sistema de cada tarea + un grupo final "sin sistema"
+  // (siempre presente, para poder crear tareas ahí).
+  let tareasPorSistema;
+  if (sistemas.length > 0) {
+    tareasPorSistema = sistemas.map((s) => ({ sistema: s, tareas: tareasRaiz.filter((t) => t.sistema_id === s.id) }));
+  } else {
+    const idsUsados = [...new Set(tareasRaiz.map((t) => t.sistema_id).filter((id) => id !== null))];
+    const sistemasUsados = idsUsados.length
+      ? db.prepare(`SELECT * FROM sistema WHERE id IN (${idsUsados.map(() => '?').join(',')}) ORDER BY orden, nombre`).all(...idsUsados)
+      : [];
+    tareasPorSistema = [
+      ...sistemasUsados.map((s) => ({ sistema: s, tareas: tareasRaiz.filter((t) => t.sistema_id === s.id) })),
+      { sistema: null, tareas: tareasRaiz.filter((t) => t.sistema_id === null) },
+    ];
+  }
 
   // Módulo por Cliente: las asistencias importadas de Jira entran sin
   // producto (sistema_id NULL). Si el proyecto YA tiene productos, esas
@@ -197,9 +211,15 @@ proyectosRouter.post('/:id/sistemas', identidad, soloPM, (req, res) => {
 });
 
 // Desvincular un sistema de un proyecto.
-// Falla si ya hay tareas de ese proyecto en ese sistema (la FK compuesta de
-// 'tarea' lo impide) — hay que borrar o reasignar esas tareas primero.
+// Falla si ya hay tareas de ese proyecto en ese sistema — hay que borrar o
+// reclasificar esas tareas primero. (Antes lo impedía una FK compuesta; ahora
+// se valida aquí, ver la migración en db.js.)
 proyectosRouter.delete('/:id/sistemas/:sistemaId', identidad, soloPM, (req, res) => {
+  const enUso = db.prepare('SELECT 1 FROM tarea WHERE proyecto_id = ? AND sistema_id = ? LIMIT 1')
+    .get(req.params.id, req.params.sistemaId);
+  if (enUso) {
+    return res.status(400).json({ error: 'No se puede desvincular: hay tareas de este proyecto en ese sistema.' });
+  }
   try {
     db.prepare('DELETE FROM proyecto_sistema WHERE proyecto_id = ? AND sistema_id = ?').run(
       req.params.id,

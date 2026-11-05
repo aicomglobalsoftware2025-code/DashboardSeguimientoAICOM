@@ -27,6 +27,22 @@ function valorEstadoCambiadoEn(estadoIdActual, estadoIdNuevo, valorPrevio) {
   return estadoIdNuevo !== estadoIdActual ? fechaHoraActualSQL() : valorPrevio;
 }
 
+// Regla del sistema de una tarea (antes era una FK compuesta, ver db.js):
+//  - sin sistema (null): siempre válido;
+//  - el proyecto TIENE sistemas vinculados: debe ser uno de ellos;
+//  - el proyecto NO tiene ninguno: vale cualquier sistema del catálogo.
+// Devuelve el mensaje de error, o null si es válido. Único punto de la regla
+// (lo usan crear y editar tarea).
+function errorSistemaDeTarea(proyectoId, sistemaId) {
+  if (sistemaId === null || sistemaId === undefined || !proyectoId) return null;
+  if (!db.prepare('SELECT 1 FROM sistema WHERE id = ?').get(sistemaId)) return 'El sistema indicado no existe.';
+  const vinculados = db.prepare('SELECT sistema_id FROM proyecto_sistema WHERE proyecto_id = ?').all(proyectoId).map((f) => f.sistema_id);
+  if (vinculados.length && !vinculados.includes(Number(sistemaId))) {
+    return 'Ese sistema no está vinculado al proyecto de la tarea.';
+  }
+  return null;
+}
+
 // Listas fijas en código (no catálogos editables), a propósito.
 const TIPOS_AVANCE_VALIDOS = ['Avance', 'Bloqueo', 'Riesgo', 'Nota'];
 const RESULTADOS_SOLTAR_VALIDOS = ['terminada', 'pausar', 'sigue'];
@@ -311,6 +327,9 @@ tareasRouter.post('/', identidad, (req, res) => {
     fecha_matricula = null;
   }
 
+  const errorSistema = errorSistemaDeTarea(proyecto_id, sistema_id);
+  if (errorSistema) return res.status(400).json({ error: errorSistema });
+
   // Pendiente es el estado por defecto de una tarea nueva.
   if (!estado_id) estado_id = idEstadoPendiente();
 
@@ -370,6 +389,10 @@ tareasRouter.put('/:id', identidad, (req, res) => {
     return res.status(400).json({ error: 'Una tarea libre no se asocia a un sistema.' });
   }
   const nuevoSistemaId = cambiaSistema ? (sistema_id ?? null) : existente.sistema_id;
+  if (cambiaSistema) {
+    const errorSistema = errorSistemaDeTarea(existente.proyecto_id, nuevoSistemaId);
+    if (errorSistema) return res.status(400).json({ error: errorSistema });
+  }
 
   const nuevoEstadoId = estado_id ?? existente.estado_id;
   const nuevoEstadoCambiadoEn = valorEstadoCambiadoEn(existente.estado_id, nuevoEstadoId, existente.estado_cambiado_en);
@@ -401,9 +424,6 @@ tareasRouter.put('/:id', identidad, (req, res) => {
     actualizar();
     res.json(db.prepare('SELECT * FROM tarea WHERE id = ?').get(req.params.id));
   } catch (e) {
-    if (cambiaSistema && e.message.includes('FOREIGN KEY')) {
-      return res.status(400).json({ error: 'Ese sistema no está vinculado al proyecto de la tarea.' });
-    }
     res.status(400).json({ error: 'responsable_id o estado_id inválido.' });
   }
 });

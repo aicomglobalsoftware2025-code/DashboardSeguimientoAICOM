@@ -21,14 +21,16 @@ const error = ref(null);
 async function cargar() {
   error.value = null;
   try {
-    const [p, listaEstados, listaResponsables] = await Promise.all([
+    const [p, listaEstados, listaResponsables, listaSistemas] = await Promise.all([
       api.proyectos.obtener(props.id),
       api.estados.listar(),
       api.responsables.listar(),
+      api.sistemas.listar(),
     ]);
     proyecto.value = p;
     estados.value = listaEstados;
     responsables.value = listaResponsables;
+    catalogoSistemas.value = listaSistemas;
   } catch (e) {
     error.value = e.message;
   }
@@ -72,12 +74,16 @@ const responsableDelProyecto = computed(() =>
   responsables.value.find((r) => r.id === proyecto.value?.responsable_id)
 );
 
-// Los sistemas vinculados a este proyecto salen de los mismos grupos que ya
-// usa el grid — cada grupo ES un sistema vinculado (tabla proyecto_sistema).
-// Un proyecto "sin sistema" arma un grupo con sistema:null (ver
-// proyectos.js) — se filtra para que ModalSincronizarJira reciba [] y no [null].
-const sistemasDelProyecto = computed(() =>
-  proyecto.value ? proyecto.value.tareasPorSistema.map((g) => g.sistema).filter(Boolean) : []
+// Sistemas VINCULADOS al proyecto (tabla proyecto_sistema), tal cual los
+// devuelve el backend. Ojo: ya no salen de los grupos del grid, porque un
+// proyecto sin vinculados agrupa por el sistema de cada tarea.
+const catalogoSistemas = ref([]);
+const sistemasDelProyecto = computed(() => proyecto.value?.sistemas ?? []);
+
+// Opciones del selector de sistema de una tarea: los vinculados; si el
+// proyecto no tiene ninguno, TODO el catálogo (misma regla que el backend).
+const sistemasParaTarea = computed(() =>
+  sistemasDelProyecto.value.length ? sistemasDelProyecto.value : catalogoSistemas.value
 );
 
 const modalSincronizarJira = ref(null);
@@ -196,7 +202,7 @@ async function guardarProyecto() {
       :responsables="responsables"
       :bases-rango="basesRango"
       :solo-mias-al-inicio="!esPM && !!proyecto.cliente_id"
-      :sistemas="sistemasDelProyecto"
+      :sistemas="sistemasParaTarea"
       :etiqueta-sistema="proyecto.cliente_id ? 'Producto' : 'Sistema'"
       etiqueta-rango-total="Rango del proyecto"
       @cambio="cargar"

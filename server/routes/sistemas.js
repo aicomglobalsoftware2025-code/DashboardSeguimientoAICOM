@@ -45,15 +45,19 @@ sistemasRouter.get('/:id/tareas', (req, res) => {
   const sistema = db.prepare('SELECT * FROM sistema WHERE id = ?').get(req.params.id);
   if (!sistema) return res.status(404).json({ error: 'Sistema no encontrado' });
 
+  // Proyectos vinculados al sistema + proyectos SIN sistemas vinculados que
+  // tengan tareas clasificadas en este sistema (ver errorSistemaDeTarea).
   const proyectos = db.prepare(`
     SELECT p.* FROM proyecto p
-    JOIN proyecto_sistema ps ON ps.proyecto_id = p.id
-    WHERE ps.sistema_id = ? AND p.cliente_id IS NULL
+    WHERE p.cliente_id IS NULL AND (
+      EXISTS (SELECT 1 FROM proyecto_sistema ps WHERE ps.proyecto_id = p.id AND ps.sistema_id = @sistemaId)
+      OR EXISTS (SELECT 1 FROM tarea t WHERE t.proyecto_id = p.id AND t.sistema_id = @sistemaId AND t.es_libre = 0)
+    )
     ORDER BY p.orden, p.nombre
-  `).all(req.params.id);
+  `).all({ sistemaId: req.params.id });
 
-  // tarea.sistema_id ya está garantizado válido por la FK compuesta al
-  // crearse, así que basta filtrar por sistema_id sin volver a unir contra
+  // tarea.sistema_id ya viene validado al crear/editar (errorSistemaDeTarea),
+  // así que basta filtrar por sistema_id sin volver a unir contra
   // proyecto_sistema.
   const todasLasTareas = db.prepare(`
     SELECT t.* FROM tarea t
