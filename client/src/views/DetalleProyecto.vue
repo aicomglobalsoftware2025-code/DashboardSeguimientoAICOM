@@ -46,22 +46,28 @@ onMounted(cargar);
 // caso arma un único grupo con sistemaId null, para poder crear tareas ahí.
 const grupos = computed(() => {
   if (!proyecto.value) return [];
-  // Módulo por Cliente: grupo propio para asistencias de Jira (sin "+ agregar",
-  // solo entran desde Jira) y "Sin producto" en vez de "Sin sistema".
+  // Módulo por Cliente: las asistencias de Jira van en su propia SECCIÓN
+  // (2º nivel del grid), con un grupo por aplicación y "Otros" para las que
+  // no tienen; sin "+ agregar" (solo entran desde Jira). Si hay asistencias,
+  // el resto de grupos va en la sección "Tareas del proyecto"; si no, el grid
+  // se ve como siempre (sin secciones). "Sin producto" en vez de "Sin sistema".
   const deCliente = !!proyecto.value.cliente_id;
+  const hayAsistencias = proyecto.value.tareasPorSistema.some((g) => g.tipo === 'asistencias');
   return proyecto.value.tareasPorSistema.map((g) => {
     if (g.tipo === 'asistencias') {
       return {
-        id: 'asistencias-jira',
-        nombre: '📥 Asistencias Jira',
+        id: `asistencias-${g.sistema?.id ?? 'otros'}`,
+        seccion: '📥 Asistencias Jira',
+        nombre: `${g.sistema?.nombre ?? 'Otros'} (${g.tareas.length})`,
         tareas: g.tareas,
         proyectoId: proyecto.value.id,
-        sistemaId: null,
+        sistemaId: g.sistema?.id ?? null,
         sinAgregar: true,
       };
     }
     return {
       id: g.sistema?.id ?? 'sin-sistema',
+      seccion: hayAsistencias ? '🛠 Tareas del proyecto' : undefined,
       nombre: g.sistema?.nombre ?? (deCliente ? 'Sin producto' : 'Sin sistema'),
       tareas: g.tareas,
       proyectoId: proyecto.value.id,

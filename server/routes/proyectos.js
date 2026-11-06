@@ -86,11 +86,21 @@ proyectosRouter.get('/:id', identidad, (req, res) => {
   // Módulo por Cliente: las asistencias de Jira van en su propio grupo, al
   // principio, separadas de las tareas del proyecto (que siguen agrupadas
   // por producto). Los proyectos por Producto no pasan por aquí.
-  let grupoAsistencias = null;
+  // Dentro de las asistencias, un grupo por aplicación (orden del catálogo)
+  // y al final las que no tienen ninguna (sistema null = "Otros" en la UI).
+  let gruposAsistencias = [];
   if (proyecto.cliente_id) {
     const asistencias = tareasRaiz.filter(esAsistencia);
     tareasRaiz = tareasRaiz.filter((t) => !esAsistencia(t));
-    if (asistencias.length) grupoAsistencias = { sistema: null, tipo: 'asistencias', tareas: asistencias };
+    if (asistencias.length) {
+      const catalogo = db.prepare('SELECT * FROM sistema ORDER BY orden, nombre').all();
+      gruposAsistencias = [
+        ...catalogo
+          .map((s) => ({ sistema: s, tipo: 'asistencias', tareas: asistencias.filter((t) => t.sistema_id === s.id) }))
+          .filter((g) => g.tareas.length),
+        { sistema: null, tipo: 'asistencias', tareas: asistencias.filter((t) => t.sistema_id === null) },
+      ].filter((g) => g.tareas.length);
+    }
   }
 
   // Agrupa las tareas raíz por sistema, respetando el orden de sistemas
@@ -124,7 +134,7 @@ proyectosRouter.get('/:id', identidad, (req, res) => {
   if (sistemas.length > 0 && sinProducto.length > 0) {
     tareasPorSistema.push({ sistema: null, tareas: sinProducto });
   }
-  if (grupoAsistencias) tareasPorSistema.unshift(grupoAsistencias);
+  tareasPorSistema.unshift(...gruposAsistencias);
 
   res.json({ ...proyecto, sistemas, tareasPorSistema });
 });

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { identidad, soloPM } from '../middleware/identidad.js';
 import { db } from '../db.js';
+import { sistemaDeTipoAsistencia } from '../mapeoAplicacionJira.js';
 
 export const jiraRouter = Router();
 
@@ -10,6 +11,13 @@ const VARIABLE_PROJECT_KEY = {
   asistencia: 'JIRA_PROJECT_KEY_ASISTENCIA',
   tarea: 'JIRA_PROJECT_KEY_TAREA',
 };
+
+// Campo personalizado "Tipo de Asistencia" (aplicación). Los IDs de campos
+// personalizados cambian entre instancias de Jira: se puede sobreescribir en
+// .env; el default es el de la instancia AICOM.
+function campoTipoAsistencia() {
+  return process.env.JIRA_CAMPO_TIPO_ASISTENCIA || 'customfield_11048';
+}
 
 function autenticacionBasica(email, token) {
   return 'Basic ' + Buffer.from(`${email}:${token}`).toString('base64');
@@ -40,10 +48,11 @@ async function buscarIssues(jql) {
   const { JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN } = process.env;
   const auth = autenticacionBasica(JIRA_EMAIL, JIRA_API_TOKEN);
 
+  const campoTipo = campoTipoAsistencia();
   const issues = [];
   let nextPageToken;
   do {
-    const cuerpo = { jql, fields: ['summary', 'status', 'priority', 'created', 'duedate'], maxResults: 100 };
+    const cuerpo = { jql, fields: ['summary', 'status', 'priority', 'created', 'duedate', campoTipo], maxResults: 100 };
     if (nextPageToken) cuerpo.nextPageToken = nextPageToken;
 
     const respBusqueda = await fetch(`${JIRA_URL}/rest/api/3/search/jql`, {
@@ -74,6 +83,9 @@ async function buscarIssues(jql) {
     // tarea — nunca al actualizar estado.
     creado: issue.fields.created ? issue.fields.created.slice(0, 10) : null,
     vence: issue.fields.duedate ?? null,
+    // Texto de la opción elegida en "Tipo de Asistencia" (ej. "RutasWin"),
+    // o null si el issue no lo tiene / el espacio no usa ese campo.
+    tipo_asistencia: issue.fields[campoTipo]?.value ?? null,
   }));
 }
 
@@ -178,7 +190,16 @@ jiraRouter.get('/asistencias-cliente', identidad, soloPM, async (req, res) => {
   const jql = `project = "${projectKey}" AND Organizations = "${organizacion}" AND ${condicionEstado} ORDER BY created DESC`;
 
   try {
-    res.json(await buscarIssues(jql));
+    const issues = await buscarIssues(jql);
+    // Aplicación detectada contra TODO el catálogo (regla única en
+    // mapeoAplicacionJira.js). Si el proyecto destino tiene productos
+    // vinculados y la detectada no está entre ellos, lo resuelve el frontend
+    // (es quien sabe a qué proyecto se importa).
+    const sistemas = db.prepare('SELECT id, nombre FROM sistema').all();
+    res.json(issues.map((issue) => {
+      const sistema = sistemaDeTipoAsistencia(issue.tipo_asistencia, sistemas);
+      return { ...issue, sistema_id: sistema?.id ?? null, sistema_nombre: sistema?.nombre ?? null };
+    }));
   } catch (e) {
     responderErrorJira(res, e);
   }

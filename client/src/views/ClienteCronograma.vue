@@ -60,7 +60,7 @@ const hayTareasSinAplicacion = computed(() =>
 );
 
 // Dos niveles: SECCIÓN = proyecto (📥 Asistencias primero), GRUPO = aplicación
-// dentro del proyecto (orden del catálogo, "Sin aplicación" al final). Las
+// dentro del proyecto (orden del catálogo, "Otros" = sin aplicación, al final). Las
 // subtareas viajan con su padre (heredan su aplicación). Grupos vacíos tras
 // el filtro no se muestran. sinAgregar: las tareas se crean en el proyecto.
 const grupos = computed(() => {
@@ -83,7 +83,7 @@ const grupos = computed(() => {
       resultado.push({
         id: `${g.proyecto.id}-${sistemaId ?? 'sin'}`,
         seccion,
-        nombre: `${sistemaId === null ? 'Sin aplicación' : nombre.get(sistemaId) ?? 'Aplicación'} (${tareas.length})`,
+        nombre: `${sistemaId === null ? 'Otros' : nombre.get(sistemaId) ?? 'Aplicación'} (${tareas.length})`,
         tareas,
         proyectoId: g.proyecto.id,
         sistemaId,
@@ -115,7 +115,7 @@ const basesRango = computed(() => (datos.value ? datos.value.proyectos.map((p) =
       <select v-model="filtroAplicacion">
         <option value="">Todas</option>
         <option v-for="s in aplicacionesUsadas" :key="s.id" :value="s.id">{{ s.nombre }}</option>
-        <option v-if="hayTareasSinAplicacion" value="sin">Sin aplicación</option>
+        <option v-if="hayTareasSinAplicacion" value="sin">Otros (sin aplicación)</option>
       </select>
     </label>
 
