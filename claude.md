@@ -147,6 +147,7 @@ seguimiento/
     seed.js
     modo.js             <- modo Producto/Cliente por petición (cabecera X-Modo)
     asistencias.js      <- regla única "¿es asistencia?" (jira_key con prefijo PA-)
+    mapeoAplicacionJira.js <- "Tipo de Asistencia" de Jira -> sistema del catálogo
     middleware/identidad.js <- identidad (cabecera X-Usuario-Correo) + soloPM
     routes/             <- tareas.js, avances.js, proyectos.js, sistemas.js,
                            responsables.js, estados.js, jira.js, clientes.js
@@ -346,9 +347,11 @@ Usado por vista de proyecto y cronograma de sistema.
   — activa para no-PM en proyectos de cliente).
 - **Grupos:** por sistema vinculado. Proyecto **sin** sistemas vinculados → por el
   sistema de cada tarea + grupo "Sin sistema" (siempre presente). En proyectos de
-  cliente: grupo **"📥 Asistencias Jira"** primero (sin "+ agregar", solo entran
-  desde Jira), luego por producto, y "Sin producto". Un grupo puede llevar
-  `sinAgregar: true`.
+  cliente con asistencias: sección **"📥 Asistencias Jira"** primero, con **un grupo
+  por aplicación** (orden del catálogo) y **"Otros"** (sin aplicación) al final, sin
+  "+ agregar" (solo entran desde Jira); luego sección "🛠 Tareas del proyecto" con
+  los grupos por producto y "Sin producto". Sin asistencias, sin secciones (como
+  siempre). Un grupo puede llevar `sinAgregar: true`.
 - **Modal Nueva/Editar tarea:** selector **Sistema** (o "Producto" en clientes) con
   los sistemas vinculados, o TODO el catálogo si el proyecto no tiene ninguno, más
   "— Sin sistema —". Preseleccionado con el grupo. Subtarea: muestra el heredado
@@ -469,9 +472,9 @@ Clic en el **nombre del cliente** (tarjeta de Inicio) → ruta
 `/clientes/:id/cronograma`. Todas las tareas de todos sus proyectos en un solo
 cronograma, en **dos niveles**:
 - **Sección** (fila rosa) = "📥 Asistencias" (primero) y cada proyecto del cliente.
-- **Grupo** = aplicación dentro de la sección (orden del catálogo; "Sin aplicación"
-  al final). Subtareas siempre con su padre.
-- **Filtro "Aplicación"** (Todas / las usadas por el cliente / Sin aplicación):
+- **Grupo** = aplicación dentro de la sección (orden del catálogo; "Otros" = sin
+  aplicación, al final). Subtareas siempre con su padre.
+- **Filtro "Aplicación"** (Todas / las usadas por el cliente / Otros):
   oculta grupos y secciones vacíos.
 - Se ve y se actualiza (estado, responsable, fechas, bitácora); **sin "+ agregar"**:
   las tareas se crean dentro de cada proyecto.
@@ -490,18 +493,46 @@ proyecto** (no el modal por responsable).
 ### Asistencias Jira (`AsistenciasJira.vue` + `SincronizarAsistencias.vue`, solo PM)
 - Eliges un cliente (con `organizacion_jira`) y se traen **todas** sus asistencias
   abiertas del espacio PA, **sin filtrar por responsable ni producto**.
-- Mismo esquema que Sincronizar: **Nuevas** (checks premarcados) + **Cambios de
-  estado**; una sola confirmación. Búsqueda automática al abrir + "↻ Volver a buscar".
-- Nuevas se crean en el contenedor del cliente (o en el proyecto desde el que se
-  sincroniza): **sin asignar**, **sin producto**, `inicio = fin = creado` (Jira).
+- Cuatro secciones con check, **una sola confirmación**. Búsqueda automática al
+  abrir + "↻ Volver a buscar":
+  - **🆕 Nuevas** (premarcadas): se crean en el contenedor del cliente (o en el
+    proyecto desde el que se sincroniza), **sin asignar**, `inicio = fin = creado`
+    (Jira), con la **aplicación detectada** (chip 🏷) o sin aplicación.
+  - **🔄 Cambios de estado** (premarcadas): igual que Sincronizar por responsable.
+  - **🏷 Aplicación detectada — para clasificar** (premarcadas): ya importadas **sin
+    aplicación** a las que Jira les da una válida → `PUT sistema_id`. **Nunca pisa**
+    una aplicación puesta a mano.
+  - **🗑 Ya no existen en Jira — para eliminar:** claves seguidas que Jira ya no
+    devuelve y que responden **404** (borradas). Al confirmar, DELETE de la tarea
+    local — **arrastra avances y subtareas** (`ON DELETE CASCADE`), por eso solo
+    van premarcadas las que no tienen avances; las demás muestran "⚠ se borrarán N
+    avance(s)". Si el issue existe (cambió de organización/espacio) no se ofrece.
+- **Aplicación desde Jira** (`server/mapeoAplicacionJira.js`, campo "Tipo de
+  Asistencia"): coincidencia por **nombre normalizado** contra el catálogo
+  (RutasWin→RUTASWIN, GesMobile→GESMOBILE, Ahora→AHORA, Gconnector→GCONNECTOR; un
+  sistema nuevo con el mismo nombre se detecta solo) + `EQUIVALENCIAS` declaradas
+  (Portal Matutano→PORTAL). Lo demás (Kais, "Solicitud enviada por correo…",
+  "2.Certificación Release (Tester)"…) = sin aplicación ("Otros"). El backend
+  detecta contra todo el catálogo; el frontend (`aplicacionValida()`) la descarta
+  si el proyecto tiene productos vinculados y no está entre ellos (no es error).
+- **Solo pendientes:** las asistencias ya cerradas no se importan ni se
+  reclasifican (decisión del PM); las que se cierran se actualizan por Cambios de
+  estado.
 - Asistencias de Jira **sin Organización** (típicas de las que entran por correo)
   no aparecen en ningún cliente (decisión consciente).
 - Endpoint `GET /api/jira/asistencias-cliente?clienteId=&clavesSeguidas=` (soloPM):
   JQL `project = PA AND Organizations = "{org}" AND (statusCategory != Done OR key
   in (claves seguidas del cliente))`. La búsqueda paginada es la misma función
-  `buscarIssues()` que usa `/api/jira/issues`.
+  `buscarIssues()` que usa `/api/jira/issues` (devuelve `tipo_asistencia`); este
+  endpoint añade `sistema_id`/`sistema_nombre` detectados.
+- Endpoint `GET /api/jira/claves-eliminadas?claves=` (soloPM): consulta issue por
+  issue (`GET /issue/{clave}`); devuelve las que dan 404. No usa JQL `key in`
+  porque Jira rechaza la consulta entera si una clave no existe.
+- `GET /api/tareas/jira-importadas` devuelve también `sistema_id`, `num_avances` y
+  `num_subtareas`.
 - Datos de Jira (instancia AICOM): Organización = `customfield_10002`; "Tipo de
-  Asistencia" = `customfield_11048` (no se usa por ahora).
+  Asistencia" = `customfield_11048` (sobreescribible con
+  `JIRA_CAMPO_TIPO_ASISTENCIA` en `.env`).
 
 ---
 
@@ -613,15 +644,16 @@ paginación `nextPageToken`, `fields` explícitos). Protegido con middleware de 
 19. **[HECHO]** Campo Prioridad oculto en el modal de tarea.
 20. **[HECHO]** Cronograma unificado por cliente (Asistencias/proyecto → aplicación
     + filtro por aplicación).
+21. **[HECHO]** Aplicación de asistencias desde "Tipo de Asistencia" de Jira
+    (importar + clasificar ya importadas) y Gantt del proyecto con asistencias
+    agrupadas por aplicación + "Otros".
+22. **[HECHO]** Sincronizar asistencias detecta y elimina las borradas en Jira.
 
 ### Pendientes / decisiones
 - **[FUTURO] Unir módulos Producto y Cliente** (hoy separados a propósito; los
   no-PM solo usan el modo Cliente).
 - **[FUTURO] Costos/campos económicos** de proyectos de cliente cobrables (fuera de
   alcance por ahora).
-- **[OPCIONAL] Asistencias con producto:** se podría preclasificar el producto al
-  importar usando "Tipo de Asistencia" de Jira (hoy entran sin producto, decisión
-  del PM).
 - **[PENDIENTE — a discutir] Seguimiento por Slack** (que las conversaciones de Slack
   actualicen avances). Feature grande, sin diseñar.
 - **[PENDIENTE] Sesión técnica:** documentación de arquitectura/BD + despliegue a
