@@ -162,6 +162,35 @@ jiraRouter.get('/url-base', identidad, (req, res) => {
   res.json({ url: url || null });
 });
 
+// GET /api/jira/claves-eliminadas?claves=PA-1,PA-2 (solo PM)
+// De las claves que seguimos y que la búsqueda NO devolvió, ¿cuáles ya no
+// existen en Jira? Se pregunta issue por issue: solo un 404 = eliminada. Si
+// existe (p. ej. cambió de organización o de espacio) NO se informa, para no
+// ofrecer borrar algo que sigue vivo. No se usa JQL "key in (...)" porque
+// Jira rechaza la consulta entera si alguna clave no existe.
+jiraRouter.get('/claves-eliminadas', identidad, soloPM, async (req, res) => {
+  const { JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN } = process.env;
+  if (!JIRA_URL || !JIRA_EMAIL || !JIRA_API_TOKEN) {
+    return res.status(500).json({ error: 'Jira no está configurado en el servidor (revisa el archivo .env).' });
+  }
+  const auth = autenticacionBasica(JIRA_EMAIL, JIRA_API_TOKEN);
+  const claves = filtrarClavesValidas(req.query.claves);
+  try {
+    const resultados = await Promise.all(claves.map(async (clave) => {
+      const resp = await fetch(`${JIRA_URL}/rest/api/3/issue/${encodeURIComponent(clave)}?fields=summary`, {
+        headers: { Authorization: auth, Accept: 'application/json' },
+      });
+      if (resp.status === 401) throw new ErrorJira(401, 'Credenciales de Jira inválidas.');
+      if (resp.status === 404) return clave;
+      if (!resp.ok) throw new ErrorJira(502, `Jira respondió ${resp.status} al consultar ${clave}.`);
+      return null;
+    }));
+    res.json(resultados.filter(Boolean));
+  } catch (e) {
+    responderErrorJira(res, e);
+  }
+});
+
 // GET /api/jira/asistencias-cliente?clienteId=...&clavesSeguidas=...
 // Módulo por Cliente: TODAS las asistencias abiertas del espacio de
 // asistencias (PA) de la Organización de Jira del cliente, sin filtrar por

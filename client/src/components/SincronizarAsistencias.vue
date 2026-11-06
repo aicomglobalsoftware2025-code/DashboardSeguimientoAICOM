@@ -8,6 +8,8 @@
 //   - Cambios de estado: actualiza estado_id de las ya importadas.
 //   - Para clasificar: ya importadas SIN aplicación a las que Jira les da una
 //     válida → PUT sistema_id. Nunca pisa una aplicación puesta a mano.
+//   - Ya no existen en Jira: seguidas que Jira devuelve 404 → DELETE de la
+//     tarea local (arrastra avances/subtareas: con avances NO va premarcada).
 // Reutilizado por la pantalla "Asistencias Jira" (destino = contenedor del
 // cliente) y por el botón "Sincronizar con Jira" de un proyecto de cliente
 // (destino = ese proyecto). Orquesta POST/PUT de tareas ya existentes.
@@ -31,6 +33,8 @@ const importadasPorKey = ref(new Map()); // jira_key -> tarea local
 const seleccionNuevas = ref(new Set());
 const seleccionCambios = ref(new Set());
 const seleccionClasificar = ref(new Set());
+const eliminadas = ref([]); // tareas locales cuya jira_key ya no existe en Jira
+const seleccionEliminar = ref(new Set());
 // proyecto_id -> Set de sistema_id vinculados. Set vacío = el proyecto no
 // tiene productos y acepta cualquier aplicación (misma regla que
 // errorSistemaDeTarea en el backend).
@@ -53,9 +57,11 @@ const clasificar = computed(() => (issues.value ?? []).filter((i) => {
   const local = importadasPorKey.value.get(i.jira_key);
   return local && !local.sistema_id && aplicacionValida(i, local.proyecto_id);
 }));
-const hayAlgo = computed(() => nuevas.value.length || cambios.value.length || clasificar.value.length);
+const hayAlgo = computed(
+  () => nuevas.value.length || cambios.value.length || clasificar.value.length || eliminadas.value.length,
+);
 const totalSeleccion = computed(
-  () => seleccionNuevas.value.size + seleccionCambios.value.size + seleccionClasificar.value.size,
+  () => seleccionNuevas.value.size + seleccionCambios.value.size + seleccionClasificar.value.size + seleccionEliminar.value.size,
 );
 
 function alternar(conjuntoRef, clave) {
@@ -70,6 +76,7 @@ async function buscar() {
   error.value = null;
   mensaje.value = null;
   issues.value = null;
+  eliminadas.value = [];
   try {
     const [importadas, listaEstados] = await Promise.all([api.tareas.jiraImportadas(), api.estados.listar()]);
     estados.value = listaEstados;
@@ -90,6 +97,14 @@ async function buscar() {
     }
     const detalles = await Promise.all([...idsProyecto].map((id) => api.proyectos.obtener(id)));
     sistemasPorProyecto.value = new Map(detalles.map((p) => [p.id, new Set(p.sistemas.map((s) => s.id))]));
+    // Seguidas que Jira no devolvió: ¿borradas allá? (el backend confirma con 404).
+    const devueltas = new Set(encontrados.map((i) => i.jira_key));
+    const faltantes = clavesSeguidas.filter((k) => !devueltas.has(k));
+    if (faltantes.length) {
+      const borradas = new Set(await api.jira.clavesEliminadas(faltantes));
+      eliminadas.value = faltantes.filter((k) => borradas.has(k)).map((k) => importadasPorKey.value.get(k));
+    }
+    seleccionEliminar.value = new Set(eliminadas.value.filter((t) => !t.num_avances).map((t) => t.jira_key));
     issues.value = encontrados;
     seleccionNuevas.value = new Set(nuevas.value.map((i) => i.jira_key));
     seleccionCambios.value = new Set(cambios.value.map((i) => i.jira_key));
@@ -112,12 +127,14 @@ async function confirmar() {
   const aImportar = nuevas.value.filter((i) => seleccionNuevas.value.has(i.jira_key));
   const aActualizar = cambios.value.filter((i) => seleccionCambios.value.has(i.jira_key));
   const aClasificar = clasificar.value.filter((i) => seleccionClasificar.value.has(i.jira_key));
-  if (!aImportar.length && !aActualizar.length && !aClasificar.length) return;
+  const aEliminar = eliminadas.value.filter((t) => seleccionEliminar.value.has(t.jira_key));
+  if (!aImportar.length && !aActualizar.length && !aClasificar.length && !aEliminar.length) return;
 
   procesando.value = true;
   let creadas = 0;
   let actualizadas = 0;
   let clasificadas = 0;
+  let eliminadasOk = 0;
   const fallidas = [];
 
   for (const issue of aImportar) {
@@ -163,11 +180,20 @@ async function confirmar() {
     }
   }
 
+  for (const tarea of aEliminar) {
+    try {
+      await api.tareas.borrar(tarea.id);
+      eliminadasOk += 1;
+    } catch (e) {
+      fallidas.push(`${tarea.jira_key}: ${e.message}`);
+    }
+  }
+
   procesando.value = false;
   if (fallidas.length) alert(`Fallaron ${fallidas.length}:\n${fallidas.join('\n')}`);
-  if (creadas || actualizadas || clasificadas) emit('sincronizado');
+  if (creadas || actualizadas || clasificadas || eliminadasOk) emit('sincronizado');
   await buscar(); // refresca: lo importado ya no sale como nuevo (y limpia el mensaje)
-  mensaje.value = `Importadas ${creadas}, actualizadas ${actualizadas}, clasificadas ${clasificadas}.`;
+  mensaje.value = `Importadas ${creadas}, actualizadas ${actualizadas}, clasificadas ${clasificadas}, eliminadas ${eliminadasOk}.`;
 }
 </script>
 
@@ -217,6 +243,22 @@ async function confirmar() {
               <a :href="i.url" target="_blank" rel="noopener" class="clave">{{ i.jira_key }}</a>
               <span class="titulo" :title="i.titulo">{{ i.titulo }}</span>
               <span class="meta">Sin aplicación → {{ i.sistema_nombre }}</span>
+            </label>
+          </li>
+        </ul>
+
+        <h3>🗑 Ya no existen en Jira — para eliminar ({{ eliminadas.length }})</h3>
+        <p v-if="!eliminadas.length" class="ayuda">No hay asistencias eliminadas en Jira.</p>
+        <ul v-else class="lista">
+          <li v-for="t in eliminadas" :key="t.jira_key">
+            <label>
+              <input type="checkbox" :checked="seleccionEliminar.has(t.jira_key)" @change="alternar(seleccionEliminar, t.jira_key)" />
+              <span class="clave">{{ t.jira_key }}</span>
+              <span class="titulo" :title="t.titulo">{{ t.titulo }}</span>
+              <span v-if="t.num_avances || t.num_subtareas" class="aviso">
+                ⚠ se borrarán {{ t.num_avances }} avance(s){{ t.num_subtareas ? ` y ${t.num_subtareas} subtarea(s)` : '' }}
+              </span>
+              <span v-else class="meta">{{ t.estado_nombre }}</span>
             </label>
           </li>
         </ul>
@@ -281,6 +323,11 @@ h3 {
   border-radius: 999px;
   background: #fce4ec;
   color: #c2185b;
+}
+.aviso {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: #dc2626;
 }
 .meta {
   font-size: 0.75rem;
